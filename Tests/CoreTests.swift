@@ -108,6 +108,20 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(!r.covers("Alex Morgan, mobile, 7:11 PM"))
         #expect(!Rule(id: UUID(), names: ["Missed Connections"], numbers: [], calls: .all).covers("Missed call, Alex Morgan"))
     }
+    @Test func keepMissed() {
+        let r = Rule(id: UUID(), names: ["Alex Morgan", "سارة"], numbers: ["+44 20 7946 0101"], calls: .exceptMissed)
+        #expect(!r.covers("Missed call, Alex Morgan, mobile, 7:11 PM"))
+        #expect(!r.covers("Missed call, 020 7946 0101, 4 calls"))
+        #expect(!r.covers("مكالمة فائتة، سارة، ٩:٠٠ ص"))
+        #expect(r.covers("Alex Morgan, mobile, 7:11 PM"))
+        #expect(r.covers("020 7946 0101, outgoing"))
+        #expect(!r.covers("Robin, mobile"))
+        #expect(!r.isDue("Missed call, Alex Morgan, yesterday", firstSeen: .distantPast))
+    }
+    @Test func filterIsSaved() throws {
+        let p = Person(name: "A", numbers: [], calls: .exceptMissed, delay: .day)
+        #expect(try JSONDecoder().decode(Person.self, from: JSONEncoder().encode(p)) == p)
+    }
     @Test func hourDelay() {
         let r = Rule(id: UUID(), names: ["Alex"], numbers: [], delay: .hour)
         let now = date(20, 0)

@@ -36,6 +36,9 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     var schedule = Schedule() { didSet { if let d = try? JSONEncoder().encode(schedule) { store("schedule", d) }; updateState() } }
     var discreet = false { didSet { store("discreet", discreet) } }
     var checksForUpdates = true { didSet { store("checkUpdates", checksForUpdates) } }
+    /// What someone gets when they are added. Changing it leaves people already on the list alone.
+    var newCalls = CallFilter.all { didSet { store("newCalls", newCalls.rawValue) } }
+    var newDelay = Delay.none { didSet { store("newDelay", newDelay.rawValue) } }
     private(set) var requiresUnlock = false
     private(set) var decided: Set<String> = []
     var settingsTab = "general"   // not saved
@@ -83,6 +86,8 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         requiresUnlock = lock.locked
         discreet = d.bool(forKey: "discreet")
         checksForUpdates = d.object(forKey: "checkUpdates") as? Bool ?? true
+        newCalls = d.string(forKey: "newCalls").flatMap(CallFilter.init) ?? .all
+        newDelay = Delay(rawValue: d.integer(forKey: "newDelay")) ?? .none
         autoEnabled = d.bool(forKey: "auto")
         onboarded = d.bool(forKey: "onboarded2")
         runInBackground = d.object(forKey: "background") as? Bool ?? true
@@ -289,7 +294,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         switch d {
         case .delete:
             kept.removeAll { $0.isSame(as: p) }
-            if !people.contains(where: { $0.isSame(as: p) }) { people.append(p) }
+            if !people.contains(where: { $0.isSame(as: p) }) { var n = p; n.calls = newCalls; n.delay = newDelay; people.append(n) }
         case .keep:
             for gone in people where gone.isSame(as: p) { results[gone.id] = nil }
             people.removeAll { $0.isSame(as: p) }
@@ -407,7 +412,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "review"].contains(d) {
             kept = [Person(name: "Robin Clarke", numbers: ["+44 20 7946 0036"], contactID: "4")]; newestRows = Self.demoRows
             people = index.entries.prefix(3).map { Person(name: $0.name, numbers: $0.numbers, contactID: $0.id) } + [Person(name: "+1 303 555 0199", numbers: ["+1 303 555 0199"])]
-            people[1].calls = .missed; people[2].delay = .hour
+            people[1].calls = .exceptMissed; people[2].delay = .hour
             autoEnabled = true; state = .watching; lastCleaned = .now.addingTimeInterval(-120); listChanged = lastCleaned
         }
     }

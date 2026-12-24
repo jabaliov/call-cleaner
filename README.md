@@ -25,7 +25,7 @@ The Phone app keeps every call, and it has no way to skip certain people. Call C
 - **Automatic Cleanup.** Pick someone once. Their calls are deleted as soon as they reach your Mac.
 - **Delete on demand.** Remove every call with one person from the whole list.
 - **Matched by phone number.** Rename a contact and it keeps working. If two contacts share a name, it skips the calls it can't be sure about.
-- **Your rules.** All calls or only missed ones. Right away, after an hour, or after a day. Only during the hours you choose.
+- **Your rules.** All calls, everything except missed ones, or only missed ones. Right away, after an hour, or after a day. Only during the hours you choose.
 - **Discreet.** Lock the window with Touch ID, hide names, and use a plain menu bar icon.
 - **Works with Shortcuts and Siri.** Clean Now, Set Automatic Cleanup, and Get Cleanup Status.
 

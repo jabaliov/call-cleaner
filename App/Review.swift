@@ -33,6 +33,14 @@ struct ReviewView: View {
     }
     private var deleting: Int { changes.count { $0.1 == .delete } }
 
+    private var which: String {
+        switch model.newCalls {
+        case .all: "All their calls are deleted, including missed ones."
+        case .exceptMissed: "Their missed calls stay, and the rest are deleted."
+        case .missed: "Only their missed calls are deleted."
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -53,12 +61,12 @@ struct ReviewView: View {
         }
         .frame(width: 460, height: 440)
         .task { await load() }
-        .confirmationDialog(deleting == 1 ? "Delete all calls with 1 person?" : "Delete all calls with \(deleting) people?", isPresented: $confirming) {
+        .confirmationDialog(deleting == 1 ? "Delete calls with 1 person?" : "Delete calls with \(deleting) people?", isPresented: $confirming) {
             Button("Delete Calls", role: .destructive) { save() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(model.autoEnabled ? "They’re removed from the call list on all your devices, and new calls with them are deleted automatically. You can’t undo this."
-                 : "They’re removed from the call list on all your devices. You can’t undo this. To delete their new calls too, turn on Automatic Cleanup.")
+            Text(which + " They’re removed from all your devices, and you can’t undo this. "
+                 + (model.autoEnabled ? "New calls are deleted automatically." : "To delete new calls too, turn on Automatic Cleanup."))
         }
     }
 

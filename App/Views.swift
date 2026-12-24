@@ -105,7 +105,7 @@ struct PeopleView: View {
         }
         .sheet(isPresented: $adding) { AddPersonView() }
         .sheet(isPresented: $reviewing) { ReviewView() }
-        .confirmationDialog("Delete all calls with “\(pending.map { directionless(model.displayName($0)) } ?? "")”?",
+        .confirmationDialog("Delete \(pending.map { $0.calls == .missed ? "missed calls" : $0.calls == .exceptMissed ? "answered and outgoing calls" : "all calls" } ?? "calls") with “\(pending.map { directionless(model.displayName($0)) } ?? "")”?",
                             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { p in
             Button("Delete Calls", role: .destructive) { model.deleteCalls(p) }
             Button("Cancel", role: .cancel) {}
@@ -231,6 +231,21 @@ struct LockedView: View {
     }
 }
 
+struct CallFilterOptions: View {
+    var body: some View {
+        Text("All Calls").tag(CallFilter.all)
+        Text("Keep Missed Calls").tag(CallFilter.exceptMissed)
+        Text("Missed Calls Only").tag(CallFilter.missed)
+    }
+}
+struct DelayOptions: View {
+    var body: some View {
+        Text("Right Away").tag(Delay.none)
+        Text("After 1 Hour").tag(Delay.hour)
+        Text("After 1 Day").tag(Delay.day)
+    }
+}
+
 struct PersonRow: View {
     @Environment(Model.self) private var model
     let person: Person
@@ -246,18 +261,16 @@ struct PersonRow: View {
     private var choices: String? {
         var s: [String] = []
         if person.calls == .missed { s.append("Missed calls only") }
+        if person.calls == .exceptMissed { s.append("Keeps missed calls") }
         if person.delay != .none { s.append(person.delay == .hour ? "After 1 hour" : "After 1 day") }
         return s.isEmpty ? nil : s.joined(separator: " · ")
     }
     @ViewBuilder private var options: some View {
         Picker("Delete", selection: Binding(get: { person.calls }, set: { model.set(person.id, calls: $0) })) {
-            Text("All Calls").tag(CallFilter.all)
-            Text("Missed Calls Only").tag(CallFilter.missed)
+            CallFilterOptions()
         }.pickerStyle(.inline)
         Picker("When", selection: Binding(get: { person.delay }, set: { model.set(person.id, delay: $0) })) {
-            Text("Right Away").tag(Delay.none)
-            Text("After 1 Hour").tag(Delay.hour)
-            Text("After 1 Day").tag(Delay.day)
+            DelayOptions()
         }.pickerStyle(.inline)
         Divider()
         Button("Remove from List") { model.remove(person.id) }
@@ -482,7 +495,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     feature("person.crop.circle.badge.checkmark", "Matched by phone number", "Renaming a contact doesn’t break anything.")
                     feature("clock.arrow.circlepath", "Automatic", "Calls disappear as soon as they reach this Mac.")
-                    feature("slider.horizontal.3", "Your rules", "All calls or only missed ones, right away or later.")
+                    feature("slider.horizontal.3", "Your rules", "Delete all calls or keep missed ones, right away or later.")
                     feature("lock", "Private", "Names, numbers, and calls never leave your Mac.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -573,6 +586,17 @@ struct GeneralSettings: View {
     var body: some View {
         @Bindable var model = model
         Form {
+            Section {
+                Picker(selection: $model.newCalls) { CallFilterOptions() } label: {
+                    Text("Delete")
+                    if model.newCalls == .exceptMissed { Text("You still see when they tried to reach you.") }
+                }
+                Picker("When", selection: $model.newDelay) { DelayOptions() }
+            } header: {
+                Text("When You Add Someone")
+            } footer: {
+                Text("For people already on your list, use the options button (•••) next to their name.")
+            }
             Section { BackgroundOptions() }
             Section {
                 Toggle(isOn: $model.checksForUpdates) {

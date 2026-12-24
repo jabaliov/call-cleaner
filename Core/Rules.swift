@@ -1,6 +1,6 @@
 import Foundation
 
-enum CallFilter: String, Codable, CaseIterable, Sendable { case all, missed }
+enum CallFilter: String, Codable, CaseIterable, Sendable { case all, missed, exceptMissed }
 
 enum Delay: Int, Codable, CaseIterable, Sendable {
     case none = 0, hour = 3600, day = 86400
@@ -23,7 +23,12 @@ struct Schedule: Codable, Equatable, Sendable {
 extension Rule {
     /// The row belongs to this person and is a kind of call they chose.
     func covers(_ desc: String) -> Bool {
-        Match.row(desc, matches: self) && (calls == .all || Match.isMissed(desc))
+        guard Match.row(desc, matches: self) else { return false }
+        return switch calls {
+        case .all: true
+        case .missed: Match.isMissed(desc)
+        case .exceptMissed: !Match.isMissed(desc)
+        }
     }
     /// Automatic Cleanup may delete the row now.
     func isDue(_ desc: String, firstSeen: Date, now: Date = .now, calendar: Calendar = .current) -> Bool {

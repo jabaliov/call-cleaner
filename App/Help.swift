@@ -67,7 +67,8 @@ struct HelpView: View {
             note("Your Mac needs to be on and awake.")
         case .rules:
             Text("Click the options button (•••) next to someone to choose:")
-            Text("**Which calls:** all calls, or only missed ones.")
+            Text("**Which calls:** all calls, everything except missed calls, or only missed calls.")
+            Text("To choose what new people start with, open General settings.")
             Text("**When:** right away, after 1 hour, or after 1 day.")
             Text("To clean only at certain times, such as working hours, set a schedule.")
             settings("Set a Schedule…", "schedule")
