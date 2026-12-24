@@ -144,6 +144,16 @@ Run the app with `--demo main` to try the interface with sample data. It never t
 
 Using an AI assistant? Point it at [AGENTS.md](AGENTS.md).
 
+## Made by
+
+**Mohammed Jabali** ([@jabaliov](https://github.com/jabaliov)) makes small, useful tools and Arabic word games.
+
+- [Hazzer Al Kalima](https://github.com/jabaliov/hazzer-al-kalima): an accessible Arabic word puzzle
+- [Rejje Al Laqta](https://github.com/jabaliov/rejje-al-laqta): a daily Arabic puzzle game
+- [Sharaeh](https://github.com/jabaliov/sharaeh): splits long images into slices, right in your browser
+
+If Call Cleaner helps you, a star helps other people find it.
+
 ## License
 
 [MIT](LICENSE). Use it, change it, share it, or sell it.

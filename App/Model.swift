@@ -20,6 +20,9 @@ enum CleanupState: Equatable {
     case off, nobody, watching, needsAccess, paused, waiting(String)
 }
 
+/// Things worth deciding once. Each stays in the main window until the person chooses, then lives in Settings.
+enum Choice: String, CaseIterable { case login, menuBar, lock }
+
 @MainActor @Observable final class Model {
     static let shared = Model()
 
@@ -33,6 +36,8 @@ enum CleanupState: Equatable {
     var discreet = false { didSet { store("discreet", discreet) } }
     var checksForUpdates = true { didSet { store("checkUpdates", checksForUpdates) } }
     private(set) var requiresUnlock = false
+    private(set) var decided: Set<String> = []
+    var settingsTab = "general"   // not saved
     private(set) var lastCleaned: Date?
     private(set) var listChanged: Date?   // not saved
 
@@ -80,6 +85,7 @@ enum CleanupState: Equatable {
         runInBackground = d.object(forKey: "background") as? Bool ?? true
         showMenuBarIcon = d.object(forKey: "menuBar") as? Bool ?? true
         lastCleaned = d.object(forKey: "lastCleaned") as? Date
+        decided = Set(d.stringArray(forKey: "decided") ?? [])
         accessibility = AXIsProcessTrusted()
     }
 
@@ -178,14 +184,29 @@ enum CleanupState: Equatable {
         catch { return .failure(error as? EngineError ?? .noRecents) }
     }
 
+    // MARK: Choices
+
+    var openChoices: [Choice] {
+        Choice.allCases.filter { c in
+            guard !decided.contains(c.rawValue) else { return false }
+            switch c {
+            case .login: return !opensAtLogin
+            case .menuBar: return showMenuBarIcon
+            case .lock: return !requiresUnlock
+            }
+        }
+    }
+    func decide(_ c: Choice) { decided.insert(c.rawValue); store("decided", decided.sorted()) }
+    func setShowsMenuBarIcon(_ on: Bool) { showMenuBarIcon = on; decide(.menuBar) }
+
     // MARK: Privacy
 
     func setRequiresUnlock(_ on: Bool) {
-        guard demo == nil else { requiresUnlock = on; return }
+        guard demo == nil else { requiresUnlock = on; decide(.lock); return }
         Task {
             // Both directions need the owner, so nobody else can lock you out or let themselves in.
             guard await lock.authenticate(on ? "lock your list of people" : "stop locking your list of people") else { return }
-            requiresUnlock = on; store("lock", on)
+            requiresUnlock = on; store("lock", on); decide(.lock)
         }
     }
     func lockIfNeeded() { if requiresUnlock { lock.lock() } }
@@ -319,8 +340,8 @@ enum CleanupState: Equatable {
 
     var opensAtLogin: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
     func setOpensAtLogin(_ on: Bool) {
-        guard demo == nil else { return }
-        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+        guard demo == nil else { decide(.login); return }
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; decide(.login) }
         catch { alert = "Couldn’t change the login setting. \(error.localizedDescription)" }
         loginStatus = SMAppService.mainApp.status
     }
@@ -338,8 +359,9 @@ enum CleanupState: Equatable {
         accessibility = !["access", "welcome", "step-access"].contains(d)
         onboarded = !(d == "welcome" || d.hasPrefix("step"))
         requiresUnlock = d == "locked"
+        if d != "choices" && d != "new" { decided = Set(Choice.allCases.map(\.rawValue)) }
         discreet = d == "discreet"
-        if ["main", "nocontacts", "locked", "discreet", "settings"].contains(d) {
+        if ["main", "nocontacts", "locked", "discreet", "settings", "choices"].contains(d) {
             people = index.entries.prefix(3).map { Person(name: $0.name, numbers: $0.numbers, contactID: $0.id) } + [Person(name: "+1 303 555 0199", numbers: ["+1 303 555 0199"])]
             people[1].calls = .missed; people[2].delay = .hour
             autoEnabled = true; state = .watching; lastCleaned = .now.addingTimeInterval(-120); listChanged = lastCleaned

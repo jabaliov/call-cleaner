@@ -37,8 +37,10 @@ struct PeopleView: View {
                     Text("Deletes calls with these people as soon as they reach this Mac, including recent calls already in the list.")
                 }
                 if model.autoEnabled { StatusRow() }
+                else if !model.people.isEmpty { Text("While this is off, calls stay until you click Delete Calls.").foregroundStyle(.secondary) }
             }
             UpdateSection()
+            if !model.people.isEmpty { ChoicesSection() }
             if !model.contactsAllowed {
                 Section {
                     LabeledContent {
@@ -63,6 +65,7 @@ struct PeopleView: View {
                     ForEach(model.people) { p in PersonRow(person: p) { pending = p } }
                 }
             }
+            if model.people.isEmpty { ChoicesSection() }   // adding someone comes first
         }
         .formStyle(.grouped)
         .toolbar {
@@ -83,6 +86,53 @@ struct PeopleView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("They’re removed from the call list on all your devices. You can’t undo this.")
+        }
+    }
+}
+
+/// Explains each optional feature in place, with the choice right beside it. A row leaves once the person decides.
+struct ChoicesSection: View {
+    @Environment(Model.self) private var model
+    @Environment(\.openSettings) private var openSettings
+    var body: some View {
+        if !model.openChoices.isEmpty {
+            Section {
+                ForEach(model.openChoices, id: \.self) { c in
+                    switch c {
+                    case .login:
+                        row("power", "Open When You Log In", "Calls are cleaned even after a restart, without you having to open the app.",
+                            yes: "Turn On", { model.setOpensAtLogin(true) }, no: "Not Now") { model.decide(.login) }
+                    case .menuBar:
+                        row(model.menuBarSymbol, "Keep the Menu Bar Icon", "See at a glance that cleanup is working, pause it, or clean now. Without the icon, it still works in the background.",
+                            yes: "Keep", { model.setShowsMenuBarIcon(true) }, no: "Hide") { model.setShowsMenuBarIcon(false) }
+                    case .lock:
+                        row("touchid", "Lock with Touch ID", "Only you can see who’s on your list. Cleanup keeps working while it’s locked.",
+                            yes: "Turn On", { model.setRequiresUnlock(true) }, no: "Not Now") { model.decide(.lock) }
+                    }
+                }
+            } header: {
+                Text("Choose What Suits You")
+            } footer: {
+                HStack {
+                    Text("You can change these at any time in Settings.")
+                    Spacer()
+                    Button("Settings…") { model.settingsTab = "general"; openSettings() }
+                }
+            }
+        }
+    }
+    private func row(_ symbol: String, _ title: LocalizedStringKey, _ why: LocalizedStringKey,
+                     yes: LocalizedStringKey, _ accept: @escaping () -> Void, no: LocalizedStringKey, _ decline: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 32).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(why).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button(no) { withAnimation { decline() } }.accessibilityHint(Text(title))
+            Button(yes) { withAnimation { accept() } }.accessibilityHint(Text(title))
         }
     }
 }
@@ -336,6 +386,7 @@ struct AccessibilitySteps: View {
     @State private var help = false
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Promise(text: "Used only with the Phone app, and only to find and delete calls. It never makes a call. You can turn it off at any time.")
             Steps(steps: ["Click **Open System Settings**. If macOS shows a message about Call Cleaner, you can close it.",
                           "In the **Accessibility** list, turn on **Call Cleaner**.",
                           "Enter your Mac password or use Touch ID if asked, then come back here."])
@@ -344,6 +395,16 @@ struct AccessibilitySteps: View {
                     .foregroundStyle(.secondary).padding(.top, 4).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+/// What a permission is and isn’t used for, shown before asking for it.
+struct Promise: View {
+    let text: LocalizedStringKey
+    var body: some View {
+        Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "checkmark.shield.fill").foregroundStyle(.green) }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
     }
 }
 
@@ -392,7 +453,7 @@ struct OnboardingView: View {
 
     init() {
         let d = Model.shared.demo ?? ""
-        _step = State(initialValue: d == "step-access" ? 1 : d == "step-contacts" ? 2 : d == "step-options" ? 3 : 0)
+        _step = State(initialValue: d == "step-access" ? 1 : d == "step-contacts" ? 2 : 0)
     }
     var body: some View {
         switch step {
@@ -401,38 +462,33 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     feature("person.crop.circle.badge.checkmark", "Matched by phone number", "Renaming a contact doesn’t break anything.")
                     feature("clock.arrow.circlepath", "Automatic", "Calls disappear as soon as they reach this Mac.")
+                    feature("slider.horizontal.3", "Your rules", "All calls or only missed ones, right away or later.")
                     feature("lock", "Private", "Names, numbers, and calls never leave your Mac.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } buttons: { Spacer(); next("Continue") }
         case 1:
-            SetupPage(symbol: "accessibility", title: "Allow Accessibility", message: "Call Cleaner uses the Phone app on your behalf to delete calls. macOS requires your permission for that.") {
+            SetupPage(symbol: "accessibility", title: "Let Call Cleaner Delete for You", message: "Phone can’t delete calls automatically, so Call Cleaner does it for you in the background. macOS asks you to allow this once.") {
                 if model.accessibility { granted("Accessibility access is on") } else { AccessibilitySteps() }
             } buttons: {
                 back(); Spacer()
                 if model.accessibility { next("Continue") }
                 else { Button("Open System Settings") { model.requestAccessibility() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
             }
-        case 2:
-            SetupPage(symbol: "person.crop.circle", title: "Allow Contacts", message: "Phone shows names instead of numbers for people you’ve saved. Contacts access lets Call Cleaner check which number a name belongs to.") {
+        default:
+            SetupPage(symbol: "person.crop.circle", title: "Allow Contacts", message: "Phone shows a name, not a number, for people you’ve saved. With Contacts, Call Cleaner knows exactly whose call it is.") {
+                Promise(text: "Contacts stay on this Mac. Without access, only numbers you haven’t saved can be cleaned.")
                 if model.contactsAllowed { granted("Contacts access is on") }
                 else if model.contactsStatus == .notDetermined { Steps(steps: ["Click **Allow Access**.", "When macOS asks, click **Allow**."]) }
                 else { Steps(steps: ["Click **Open System Settings**.", "In the **Contacts** list, turn on **Call Cleaner**, then come back here."]) }
             } buttons: {
                 back(); Spacer()
-                if model.contactsAllowed { next("Continue") }
+                if model.contactsAllowed { Button("Get Started") { model.onboarded = true }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
                 else {
-                    Button("Not Now") { step += 1 }
+                    Button("Not Now") { model.onboarded = true }
                     Button(model.contactsStatus == .notDetermined ? "Allow Access" : "Open System Settings") { model.requestContacts() }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 }
-            }
-        default:
-            SetupPage(symbol: "gearshape", title: "Run in the Background", message: "Let Call Cleaner work without keeping its window open. You can change this later in Settings.") {
-                Form { BackgroundOptions() }.formStyle(.grouped).scrollDisabled(true).fixedSize(horizontal: false, vertical: true).padding(.horizontal, -20)
-            } buttons: {
-                back(); Spacer()
-                Button("Done") { model.onboarded = true }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -456,34 +512,38 @@ struct BackgroundOptions: View {
     @Environment(Model.self) private var model
     var body: some View {
         @Bindable var model = model
-        Toggle("Open at login", isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
+        Toggle(isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })) {
+            Text("Open at login")
+            Text("Keeps cleaning calls after you restart your Mac.")
+        }
         if model.loginStatus == .requiresApproval {
             LabeledContent("Allow Call Cleaner in Login Items to finish.") { Button("Open System Settings") { model.openSettings(.loginItems) } }
         }
         Toggle(isOn: $model.runInBackground) {
             Text("Keep running when the window is closed")
-            if !model.runInBackground { Text("Automatic Cleanup stops when you close the window.") }
+            Text(model.runInBackground ? "Calls are cleaned without a window on your screen." : "Automatic Cleanup stops when you close the window.")
         }
-        Toggle(isOn: $model.showMenuBarIcon) {
+        Toggle(isOn: Binding(get: { model.showMenuBarIcon }, set: { model.setShowsMenuBarIcon($0) })) {
             Text("Show in menu bar")
-            if !model.showMenuBarIcon { Text("To see the window again, open Call Cleaner from Applications.") }
+            if model.showMenuBarIcon { Text("Shows whether cleanup is working, with quick controls.") }
+            else { Text("To see the window again, open Call Cleaner from Applications.") }
         }
     }
 }
 
 struct SettingsView: View {
     @Environment(Model.self) private var model
-    @State private var tab = "general"
     var body: some View {
-        if model.lock.locked { LockedView().frame(width: 480, height: 380) }
+        @Bindable var model = model
+        if model.lock.locked { LockedView().frame(width: 480, height: 440) }
         else {
-            TabView(selection: $tab) {
+            TabView(selection: $model.settingsTab) {
                 Tab("General", systemImage: "gearshape", value: "general") { GeneralSettings() }
                 Tab("Schedule", systemImage: "clock", value: "schedule") { ScheduleSettings() }
                 Tab("Privacy", systemImage: "hand.raised", value: "privacy") { PrivacySettings() }
                 Tab("Permissions", systemImage: "checkmark.shield", value: "permissions") { PermissionSettings() }
             }
-            .frame(width: 480, height: 380)
+            .frame(width: 480, height: 440)
         }
     }
 }
