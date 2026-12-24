@@ -73,11 +73,9 @@ macOS protects the call history database, and Call Cleaner doesn't try to get ar
 
 ```mermaid
 flowchart LR
-    A[Call ends] --> B[Phone app list<br>on your Mac]
-    B --> C{On your list?}
+    B[Call reaches<br>your Mac] --> C{On your list?}
+    C -- Yes --> E[Deleted in Phone,<br>then iCloud updates<br>your iPhone]
     C -- No --> D[Left alone]
-    C -- Yes --> E[Deleted in Phone]
-    E --> F[iCloud updates<br>your iPhone]
 ```
 
 ## What it can't do
