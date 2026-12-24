@@ -32,5 +32,5 @@ if [[ "${1:-}" == --install ]]; then
   osascript -e 'tell application id "io.github.jabaliov.callcleaner" to quit' 2>/dev/null || true
   for _ in {1..20}; do pgrep -xq "Call Cleaner" || break; sleep 0.5; done
   rm -rf "/Applications/Call Cleaner.app"; ditto "$APP" "/Applications/Call Cleaner.app"
-  open "/Applications/Call Cleaner.app"
+  for _ in 1 2 3 4 5; do open "/Applications/Call Cleaner.app" 2>/dev/null && break; sleep 1; done  # macOS can refuse just after a quit
 fi

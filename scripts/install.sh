@@ -28,6 +28,6 @@ main() {
   ditto "$tmp/app/Call Cleaner.app" "$app"
   touch "$app"  # makes macOS refresh the icon
   echo "Installed. Opening Call Cleaner..."
-  open "$app"
+  for _ in 1 2 3 4 5; do open "$app" 2>/dev/null && break; sleep 1; done  # macOS can refuse just after a quit
 }
 main
