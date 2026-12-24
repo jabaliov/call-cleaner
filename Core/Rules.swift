@@ -1,6 +1,6 @@
 import Foundation
 
-enum CallFilter: String, Codable, CaseIterable, Sendable { case all, missed, exceptMissed }
+enum CallFilter: String, Codable, CaseIterable, Sendable { case all, missed, exceptMissed, exceptMissedDay }
 
 enum Delay: Int, Codable, CaseIterable, Sendable {
     case none = 0, hour = 3600, day = 86400
@@ -21,18 +21,19 @@ struct Schedule: Codable, Equatable, Sendable {
 }
 
 extension Rule {
-    /// The row belongs to this person and is a kind of call they chose.
+    /// The row belongs to this person and is a kind of call that may be deleted.
+    /// Where unanswered calls are kept, AttemptPlan decides which ones.
     func covers(_ desc: String) -> Bool {
         guard Match.row(desc, matches: self) else { return false }
         return switch calls {
         case .all: true
         case .missed: Match.isMissed(desc)
-        case .exceptMissed: !Match.isMissed(desc)
+        case .exceptMissed, .exceptMissedDay: true
         }
     }
     /// Automatic Cleanup may delete the row now.
     func isDue(_ desc: String, firstSeen: Date, now: Date = .now, calendar: Calendar = .current) -> Bool {
-        guard covers(desc) else { return false }
+        guard !calls.keepsAttempts, covers(desc) else { return false }
         if delay == .none { return true }
         let age = CallAge.atLeast(desc, now: now, calendar: calendar) ?? now.timeIntervalSince(firstSeen)
         return age >= Double(delay.rawValue)
@@ -75,6 +76,12 @@ extension Match {
     }
     static func isMissed(_ desc: String) -> Bool {
         clean(desc).lowercased().components(separatedBy: ", ").contains { $0 == "missed" || $0.hasPrefix("missed ") || $0.contains("فائتة") }
+    }
+    /// Only the words Phone uses for how a call went, such as "missed" or "outgoing". Never a name or number.
+    static func statusWords(_ desc: String) -> [String] {
+        let known: Set<String> = ["missed", "incoming", "outgoing", "canceled", "cancelled", "answered", "unanswered", "declined",
+                                  "فائتة", "واردة", "الواردة", "صادرة", "ملغاة"]
+        return clean(desc).components(separatedBy: ", ").dropFirst().flatMap { $0.lowercased().split { !$0.isLetter }.map(String.init) }.filter(known.contains)
     }
     /// The layout of a row with every name and number hidden, safe to share in a bug report.
     static func masked(_ desc: String) -> String {

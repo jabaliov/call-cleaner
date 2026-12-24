@@ -412,7 +412,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "review"].contains(d) {
             kept = [Person(name: "Robin Clarke", numbers: ["+44 20 7946 0036"], contactID: "4")]; newestRows = Self.demoRows
             people = index.entries.prefix(3).map { Person(name: $0.name, numbers: $0.numbers, contactID: $0.id) } + [Person(name: "+1 303 555 0199", numbers: ["+1 303 555 0199"])]
-            people[1].calls = .exceptMissed; people[2].delay = .hour
+            people[1].calls = .exceptMissedDay; people[2].delay = .hour
             autoEnabled = true; state = .watching; lastCleaned = .now.addingTimeInterval(-120); listChanged = lastCleaned
         }
     }

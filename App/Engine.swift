@@ -34,6 +34,8 @@ final class Engine: @unchecked Sendable {
     private var lastWake = Date.distantPast
     private var firstSeen: [String: Date] = [:]
     private var lastList: [String] = []
+    private var sweptList: [String] = []
+    private var lastSweep = Date.distantPast
 
     // MARK: Scheduling
 
@@ -207,6 +209,17 @@ final class Engine: @unchecked Sendable {
             try delete(r, rules, app, list)
             result.deleted += 1
         }
+        let keeping = rules.filter(\.calls.keepsAttempts)
+        if !keeping.isEmpty, !mustYield, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Self.phoneID {
+            // The older calls may be further down, so this scrolls. It waits while the person is using Phone.
+            let plan = AttemptPlan(shown, keeping, now: now) { firstSeen[$0] ?? now }
+            if (!plan.isEmpty && shown != sweptList) || now.timeIntervalSince(lastSweep) > 3600 {
+                do {
+                    result.deleted += try sweep(keeping, app, list, background: true)
+                    sweptList = rows(list).map(\.desc); lastSweep = .now
+                } catch EngineError.yielded {}
+            }
+        }
         if result.deleted > 0 { lastList = rows(list).map(\.desc) }
         result.rows = lastList
         return result
@@ -214,9 +227,11 @@ final class Engine: @unchecked Sendable {
     /// Goes through the whole list. Ignores delays, because the person asked for it now.
     func deleteAll(_ rules: [Rule]) throws -> Int {
         let (app, list) = try callList()
+        let keeping = rules.filter(\.calls.keepsAttempts), rules = rules.filter { !$0.calls.keepsAttempts }
+        var done = keeping.isEmpty ? 0 : try sweep(keeping, app, list, background: false)
+        if rules.isEmpty { return done }
         scrollToTop(list)
         defer { scrollToTop(list) }
-        var done = 0
         for _ in 0..<300 {
             while let r = rows(list).first(where: { r in rules.contains { $0.covers(r.desc) } }) {
                 try delete(r, rules, app, list)
@@ -224,6 +239,29 @@ final class Engine: @unchecked Sendable {
                 if done >= 1000 { return done }
             }
             if !pageDown(list) { break }
+        }
+        return done
+    }
+    /// Deletes settled calls of people whose unanswered calls are kept.
+    /// Reads the whole list first, because what happened later decides what an earlier call means.
+    private func sweep(_ rules: [Rule], _ app: AXUIElement, _ list: AXUIElement, background: Bool) throws -> Int {
+        let all = try read(list, background: background), now = Date()
+        let plan = AttemptPlan(all, rules, ignoringDelay: !background, now: now) { firstSeen[$0] ?? now }
+        var done = 0
+        for picked in [plan.first, plan.last] {
+            var targets = AttemptPlan.certain(picked, in: all, plan: plan)
+            guard !targets.isEmpty else { continue }
+            scrollToTop(list)
+            defer { scrollToTop(list) }
+            for _ in 0..<300 {
+                while let r = rows(list).first(where: { targets[$0.desc, default: 0] > 0 }) {
+                    if background, mustYield { throw EngineError.yielded }
+                    try delete(r, rules, app, list)
+                    targets[r.desc, default: 0] -= 1
+                    done += 1
+                }
+                if targets.values.allSatisfy({ $0 <= 0 }) || !pageDown(list) { break }
+            }
         }
         return done
     }
@@ -237,10 +275,14 @@ final class Engine: @unchecked Sendable {
     /// Reads the call list from the top without changing it. Rows that stay visible between pages count once.
     func readAll() throws -> [String] {
         let (_, list) = try callList()
+        return try read(list, background: false)
+    }
+    private func read(_ list: AXUIElement, background: Bool) throws -> [String] {
         scrollToTop(list)
         defer { scrollToTop(list) }
         var out = rows(list).map(\.desc), last = out
         for _ in 0..<60 where out.count < 1000 {
+            if background, mustYield { throw EngineError.yielded }
             guard pageDown(list) else { break }
             let now = rows(list).map(\.desc)
             out += now.dropFirst(Match.overlap(last, now))

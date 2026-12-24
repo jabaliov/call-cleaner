@@ -105,12 +105,13 @@ struct PeopleView: View {
         }
         .sheet(isPresented: $adding) { AddPersonView() }
         .sheet(isPresented: $reviewing) { ReviewView() }
-        .confirmationDialog("Delete \(pending.map { $0.calls == .missed ? "missed calls" : $0.calls == .exceptMissed ? "answered and outgoing calls" : "all calls" } ?? "calls") with “\(pending.map { directionless(model.displayName($0)) } ?? "")”?",
+        .confirmationDialog("Delete \(pending.map { $0.calls == .missed ? "missed calls" : $0.calls.keepsAttempts ? "answered calls" : "all calls" } ?? "calls") with “\(pending.map { directionless(model.displayName($0)) } ?? "")”?",
                             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { p in
             Button("Delete Calls", role: .destructive) { model.deleteCalls(p) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("They’re removed from the call list on all your devices. You can’t undo this.")
+        } message: { p in
+            Text((p.calls.keepsAttempts ? "This deletes the last call you answered and everything before it. " : "")
+                 + "Calls are removed from the list on all your devices. You can’t undo this.")
         }
     }
 }
@@ -235,6 +236,7 @@ struct CallFilterOptions: View {
     var body: some View {
         Text("All Calls").tag(CallFilter.all)
         Text("Keep Missed Calls").tag(CallFilter.exceptMissed)
+        Text("Keep Missed Calls for a Day").tag(CallFilter.exceptMissedDay)
         Text("Missed Calls Only").tag(CallFilter.missed)
     }
 }
@@ -262,6 +264,7 @@ struct PersonRow: View {
         var s: [String] = []
         if person.calls == .missed { s.append("Missed calls only") }
         if person.calls == .exceptMissed { s.append("Keeps missed calls") }
+        if person.calls == .exceptMissedDay { s.append("Keeps missed calls for a day") }
         if person.delay != .none { s.append(person.delay == .hour ? "After 1 hour" : "After 1 day") }
         return s.isEmpty ? nil : s.joined(separator: " · ")
     }
@@ -589,7 +592,7 @@ struct GeneralSettings: View {
             Section {
                 Picker(selection: $model.newCalls) { CallFilterOptions() } label: {
                     Text("Delete")
-                    if model.newCalls == .exceptMissed { Text("You still see when they tried to reach you.") }
+                    if model.newCalls.keepsAttempts { Text("Calls stay until you answer one from them.") }
                 }
                 Picker("When", selection: $model.newDelay) { DelayOptions() }
             } header: {

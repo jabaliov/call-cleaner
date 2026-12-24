@@ -5,7 +5,7 @@ This project follows [Semantic Versioning](https://semver.org).
 ## 3.2.0
 
 - Review Calls: go through your callers and choose Keep or Delete. Each choice is remembered
-- Keep Missed Calls: delete the rest, but still see when someone tried to reach you
+- Keep Missed Calls: keeps a record of missed calls and calls you made, and clears it when you answer that person. It can also clear after a day
 - Choose what new people start with in General settings
 
 ## 3.1.0

@@ -108,15 +108,46 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(!r.covers("Alex Morgan, mobile, 7:11 PM"))
         #expect(!Rule(id: UUID(), names: ["Missed Connections"], numbers: [], calls: .all).covers("Missed call, Alex Morgan"))
     }
-    @Test func keepMissed() {
-        let r = Rule(id: UUID(), names: ["Alex Morgan", "سارة"], numbers: ["+44 20 7946 0101"], calls: .exceptMissed)
-        #expect(!r.covers("Missed call, Alex Morgan, mobile, 7:11 PM"))
-        #expect(!r.covers("Missed call, 020 7946 0101, 4 calls"))
-        #expect(!r.covers("مكالمة فائتة، سارة، ٩:٠٠ ص"))
-        #expect(r.covers("Alex Morgan, mobile, 7:11 PM"))
-        #expect(r.covers("020 7946 0101, outgoing"))
-        #expect(!r.covers("Robin, mobile"))
-        #expect(!r.isDue("Missed call, Alex Morgan, yesterday", firstSeen: .distantPast))
+    func plan(_ rows: [String], _ calls: CallFilter = .exceptMissed, delay: Delay = .none, now: Date? = nil, manual: Bool = false) -> AttemptPlan {
+        let r = Rule(id: UUID(), names: ["Alex", "سارة"], numbers: [], calls: calls, delay: delay)
+        return AttemptPlan(rows, [r], ignoringDelay: manual, now: now ?? date(20, 0), calendar: calendar) { _ in now ?? date(20, 0) }
+    }
+    @Test func outcomes() {
+        #expect(Match.outcome("Alex, Missed call, Incoming\u{2009}\u{2009}mobile, 2 calls, Yesterday") == .missed)
+        #expect(Match.outcome("Alex, Incoming\u{2009}\u{2009}mobile, 7:11 PM") == .answered)
+        #expect(Match.outcome("Alex, Outgoing\u{2009}\u{2009}mobile, 7:11 PM") == .outgoing)
+        #expect(Match.outcome("سارة، صادرة mobile") == .outgoing)
+        #expect(Match.outcome("Incoming, mobile, 7:11 PM") == .unknown)   // a contact with that name
+    }
+    @Test func attemptsStayUntilAnswered() {
+        #expect(plan(["Alex, Missed call, Incoming mobile, 7:00 PM", "Alex, Outgoing mobile, 6:00 PM", "Alex, mobile, Sunday"]).isEmpty)
+    }
+    @Test func answeringClearsWhatCameBefore() {
+        let p = plan(["Alex, Missed call, Incoming mobile, 7:00 PM", "Robin, Incoming mobile, 6:30 PM", "Alex, Incoming mobile, 6:00 PM",
+                      "Alex, Outgoing mobile, 5:00 PM", "Robin, Missed call, Incoming mobile, 4:30 PM", "Alex, Missed call, Incoming mobile, Sunday", "Alex, Incoming mobile, Sunday"])
+        #expect(p.first == [3, 5, 6])
+        #expect(p.last == [2])
+    }
+    @Test func answeredCallWaitsForDelay() {
+        let rows = ["Alex, Incoming mobile, 7:30 PM", "Alex, Missed call, Incoming mobile, 7:00 PM"]
+        #expect(plan(rows, delay: .hour).isEmpty)
+        #expect(plan(rows, delay: .hour, manual: true).last == [0])
+        #expect(plan(rows, delay: .hour, now: date(21, 0)).first == [1])
+    }
+    @Test func recordClearsAfterADay() {
+        let rows = ["Alex, Missed call, Incoming mobile, 7:00 PM", "Alex, Missed call, Incoming mobile, Yesterday", "Alex, Outgoing mobile, Sunday"]
+        #expect(plan(rows, .exceptMissedDay).first == [2])
+        #expect(plan(rows, .exceptMissed).isEmpty)
+    }
+    @Test func identicalRowsAreLeftAlone() {
+        let missed = "Alex, Missed call, Incoming mobile, Yesterday", rows = [missed, "Alex, Incoming mobile, Yesterday", missed, "Alex, Outgoing mobile, Yesterday"]
+        let p = plan(rows)
+        #expect(p.first == [2, 3])
+        #expect(AttemptPlan.certain(p.first, in: rows, plan: p) == ["Alex, Outgoing mobile, Yesterday": 1])
+    }
+    @Test func keepingNeverDeletesByRuleAlone() {
+        let r = Rule(id: UUID(), names: ["Alex"], numbers: [], calls: .exceptMissedDay)
+        #expect(!r.isDue("Alex, Incoming mobile, Sunday", firstSeen: .distantPast))
     }
     @Test func filterIsSaved() throws {
         let p = Person(name: "A", numbers: [], calls: .exceptMissed, delay: .day)

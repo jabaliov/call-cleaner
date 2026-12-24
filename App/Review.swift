@@ -36,7 +36,7 @@ struct ReviewView: View {
     private var which: String {
         switch model.newCalls {
         case .all: "All their calls are deleted, including missed ones."
-        case .exceptMissed: "Their missed calls stay, and the rest are deleted."
+        case .exceptMissed, .exceptMissedDay: "The last call you answered from them and everything before it are deleted. Newer missed calls stay."
         case .missed: "Only their missed calls are deleted."
         }
     }
