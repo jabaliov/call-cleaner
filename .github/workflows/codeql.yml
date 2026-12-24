@@ -17,7 +17,7 @@ jobs:
           - { language: swift, os: macos-26, mode: manual }
           - { language: actions, os: ubuntu-latest, mode: none }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: github/codeql-action/init@v3
         with: { languages: "${{ matrix.language }}", build-mode: "${{ matrix.mode }}", queries: security-extended }
