@@ -110,7 +110,7 @@ struct PeopleView: View {
             Button("Delete Calls", role: .destructive) { model.deleteCalls(p) }
             Button("Cancel", role: .cancel) {}
         } message: { p in
-            Text((p.calls.keepsAttempts ? "This deletes the last call you answered and everything before it. " : "")
+            Text((p.calls.keepsAttempts ? "This deletes the last call where you talked and everything before it. " : "")
                  + "Calls are removed from the list on all your devices. You can’t undo this.")
         }
     }
@@ -592,7 +592,7 @@ struct GeneralSettings: View {
             Section {
                 Picker(selection: $model.newCalls) { CallFilterOptions() } label: {
                     Text("Delete")
-                    if model.newCalls.keepsAttempts { Text("Calls stay until you answer one from them.") }
+                    if model.newCalls.keepsAttempts { Text("Calls stay until you talk.") }
                 }
                 Picker("When", selection: $model.newDelay) { DelayOptions() }
             } header: {

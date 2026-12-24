@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a call went, as far as the call list tells. Phone doesn't say there whether someone answered a call you made.
+/// How a call went. For calls you made, the call list only says "outgoing"; Phone's details tell whether someone answered.
 enum Outcome: Sendable { case answered, missed, outgoing, unknown }
 
 extension Match {
@@ -10,6 +10,18 @@ extension Match {
         if !words.isDisjoint(with: ["outgoing", "صادرة", "canceled", "cancelled", "ملغاة"]) { return .outgoing }
         if !words.isDisjoint(with: ["incoming", "واردة", "الواردة"]) { return .answered }
         return .unknown
+    }
+    /// Whether someone answered a call you made, from Phone's details for that call: "Outgoing Call, Yesterday, 7:11 PM, 2 minutes".
+    /// Nil when the details belong to another call or say something unfamiliar, so the call is kept.
+    static func wasAnswered(details: String, row: String) -> Bool? {
+        let d = latinDigits(clean(details)).lowercased(), fields = d.components(separatedBy: ", ")
+        guard let when = clean(row).components(separatedBy: ", ").last.map({ latinDigits($0).lowercased() }), fields.contains(when),
+              ["outgoing", "صادر"].contains(where: d.contains) else { return nil }
+        if ["canceled", "cancelled", "ملغاة", "إلغاء"].contains(where: d.contains) { return false }
+        let length = fields.contains { f in
+            f.firstMatch(of: /([1-9]\d*) ?(?:hours?|hrs?|minutes?|mins?|seconds?|secs?|ساعة|ساعات|دقيقة|دقائق|ثانية|ثوان|ثوانٍ)(?:\s|$)/) != nil
+        }
+        return length ? true : nil
     }
 }
 
@@ -27,14 +39,15 @@ struct AttemptPlan: Equatable, Sendable {
     var last: [Int] = []
     var isEmpty: Bool { first.isEmpty && last.isEmpty }
 
-    init(_ rows: [String], _ rules: [Rule], ignoringDelay: Bool = false, now: Date = .now, calendar: Calendar = .current, firstSeen: (String) -> Date) {
+    init(_ rows: [String], _ rules: [Rule], outcomes: [Outcome]? = nil, ignoringDelay: Bool = false, now: Date = .now, calendar: Calendar = .current, firstSeen: (String) -> Date) {
         var talked = Set<UUID>()
         for (i, row) in rows.enumerated() {
+            let outcome = outcomes?[i] ?? Match.outcome(row)
             for rule in rules where rule.calls.keepsAttempts && Match.row(row, matches: rule) {
                 let age = CallAge.atLeast(row, now: now, calendar: calendar) ?? now.timeIntervalSince(firstSeen(row))
                 if talked.contains(rule.id) { first.append(i); break }
-                if Match.outcome(row) == .answered, ignoringDelay || age >= Double(rule.delay.rawValue) { talked.insert(rule.id); last.append(i); break }
-                if rule.calls == .exceptMissedDay, Match.outcome(row) != .answered, age >= Double(Delay.day.rawValue) { first.append(i); break }
+                if outcome == .answered, ignoringDelay || age >= Double(rule.delay.rawValue) { talked.insert(rule.id); last.append(i); break }
+                if rule.calls == .exceptMissedDay, outcome != .answered, age >= Double(Delay.day.rawValue) { first.append(i); break }
             }
         }
     }

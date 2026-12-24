@@ -21,7 +21,8 @@ struct ScanResult: Sendable { var deleted = 0; var listChanged = false; var rows
 struct PhoneCheck: Sendable { let rows: Int, deletable: Int, shapes: [String] }
 
 /// Deletes calls through the Phone app's own controls.
-/// It never presses a call row, and only triggers controls whose label is on the delete list.
+/// It only deletes with controls whose label is on the delete list. It selects a call to read its details,
+/// and only when Phone offers calling as a separate action, so selecting can't call anyone.
 final class Engine: @unchecked Sendable {
     static let phoneID = "com.apple.mobilephone"
     static let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/CallCleaner/log.txt")
@@ -36,6 +37,8 @@ final class Engine: @unchecked Sendable {
     private var lastList: [String] = []
     private var sweptList: [String] = []
     private var lastSweep = Date.distantPast
+    private var answered: [String: Bool] = [:]   // calls you made, by row; only valid for one day because rows say "Yesterday"
+    private var answeredDay = Date.distantPast
 
     // MARK: Scheduling
 
@@ -213,7 +216,8 @@ final class Engine: @unchecked Sendable {
         if !keeping.isEmpty, !mustYield, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Self.phoneID {
             // The older calls may be further down, so this scrolls. It waits while the person is using Phone.
             let plan = AttemptPlan(shown, keeping, now: now) { firstSeen[$0] ?? now }
-            if (!plan.isEmpty && shown != sweptList) || now.timeIntervalSince(lastSweep) > 3600 {
+            let unread = shown.contains { d in Match.outcome(d) == .outgoing && answered[d] == nil && keeping.contains { Match.row(d, matches: $0) } }
+            if ((!plan.isEmpty || unread) && shown != sweptList) || now.timeIntervalSince(lastSweep) > 3600 {
                 do {
                     result.deleted += try sweep(keeping, app, list, background: true)
                     sweptList = rows(list).map(\.desc); lastSweep = .now
@@ -245,8 +249,9 @@ final class Engine: @unchecked Sendable {
     /// Deletes settled calls of people whose unanswered calls are kept.
     /// Reads the whole list first, because what happened later decides what an earlier call means.
     private func sweep(_ rules: [Rule], _ app: AXUIElement, _ list: AXUIElement, background: Bool) throws -> Int {
-        let all = try read(list, background: background), now = Date()
-        let plan = AttemptPlan(all, rules, ignoringDelay: !background, now: now) { firstSeen[$0] ?? now }
+        var outcomes: [Outcome] = []
+        let all = try read(list, background: background, rules: rules, outcomes: &outcomes), now = Date()
+        let plan = AttemptPlan(all, rules, outcomes: outcomes, ignoringDelay: !background, now: now) { firstSeen[$0] ?? now }
         var done = 0
         for picked in [plan.first, plan.last] {
             var targets = AttemptPlan.certain(picked, in: all, plan: plan)
@@ -275,17 +280,70 @@ final class Engine: @unchecked Sendable {
     /// Reads the call list from the top without changing it. Rows that stay visible between pages count once.
     func readAll() throws -> [String] {
         let (_, list) = try callList()
-        return try read(list, background: false)
+        var outcomes: [Outcome] = []
+        return try read(list, background: false, rules: [], outcomes: &outcomes)
     }
-    private func read(_ list: AXUIElement, background: Bool) throws -> [String] {
+    /// Reads the details of an outgoing call. Nil when they can't be trusted.
+    private func wasAnswered(_ row: Row, _ list: AXUIElement) -> Bool? {
+        func canSelect(_ r: Row) -> Bool { actions(r.button).contains { ["call", "اتصال"].contains(Match.actionName($0).lowercased()) } }
+        guard let window, canSelect(row), desc(row.button) == row.desc, let name = Match.title(row.desc) else { return nil }
+        func texts() -> [String] {
+            var texts: [String] = []
+            func walk(_ e: AXUIElement, _ d: Int) {
+                if d > 30 || CFEqual(e, list) { return }
+                if role(e) == "AXStaticText" { texts.append(desc(e)) }
+                for k in kids(e) { walk(k, d + 1) }
+            }
+            walk(window, 0)
+            return texts
+        }
+        func shows(_ t: [String]) -> Bool { t.contains { Match.clean($0) == name } }
+        // Phone may keep showing an earlier call with the same person, so someone else has to be selected first.
+        // Never a missed call, because that could mark it as seen.
+        if shows(texts()) {
+            guard let other = rows(list).first(where: { Match.title($0.desc) != name && Match.outcome($0.desc) != .missed && canSelect($0) }) else { return nil }
+            perform(other.button, "AXPress")
+            for _ in 0..<8 { usleep(100_000); if !shows(texts()) { break } }
+            if shows(texts()) { return nil }
+        }
+        guard desc(row.button) == row.desc else { return nil }
+        perform(row.button, "AXPress")
+        for _ in 0..<10 {
+            usleep(100_000)
+            let t = texts()
+            if shows(t), let a = t.lazy.compactMap({ Match.wasAnswered(details: $0, row: row.desc) }).first { log("outgoing call: \(a ? "answered" : "not answered")"); return a }
+        }
+        log("outgoing call: details unclear, kept")
+        return nil
+    }
+    private func read(_ list: AXUIElement, background: Bool, rules: [Rule], outcomes: inout [Outcome]) throws -> [String] {
         scrollToTop(list)
         defer { scrollToTop(list) }
-        var out = rows(list).map(\.desc), last = out
+        let today = Calendar.current.startOfDay(for: .now)
+        if today != answeredDay { answered = [:]; answeredDay = today }
+        var talked = Set<UUID>()
+        func outcome(_ row: Row, again: Bool) throws -> Outcome {
+            let o = Match.outcome(row.desc)
+            guard let rule = rules.first(where: { Match.row(row.desc, matches: $0) }) else { return o }
+            if o == .answered, rule.delay == .none { talked.insert(rule.id) }
+            // Once they talked, older calls go anyway.
+            guard o == .outgoing, !talked.contains(rule.id) else { return o }
+            if background, mustYield { throw EngineError.yielded }
+            // Rows that read alike may have gone differently, so only a first one is remembered.
+            let known = again ? nil : answered[row.desc]
+            guard let a = known ?? wasAnswered(row, list) else { return o }
+            if !again { answered[row.desc] = a }
+            if a, rule.delay == .none { talked.insert(rule.id) }
+            return a ? .answered : .outgoing
+        }
+        let top = rows(list)
+        var out: [String] = [], last = top.map(\.desc)
+        for r in top { outcomes.append(try outcome(r, again: out.contains(r.desc))); out.append(r.desc) }
         for _ in 0..<60 where out.count < 1000 {
             if background, mustYield { throw EngineError.yielded }
             guard pageDown(list) else { break }
-            let now = rows(list).map(\.desc)
-            out += now.dropFirst(Match.overlap(last, now))
+            let page = rows(list), now = page.map(\.desc)
+            for r in page.dropFirst(Match.overlap(last, now)) { outcomes.append(try outcome(r, again: out.contains(r.desc))); out.append(r.desc) }
             last = now
         }
         return out

@@ -68,7 +68,7 @@ struct HelpView: View {
         case .rules:
             Text("Click the options button (•••) next to someone to choose:")
             Text("**All Calls** deletes everything with them.")
-            Text("**Keep Missed Calls** keeps a record of missed calls and calls you made. When you answer a call from them, that call and everything before it are deleted.")
+            Text("**Keep Missed Calls** keeps a record of missed calls and calls you made. Once you talk, that call and everything before it are deleted, whoever called.")
             Text("**Keep Missed Calls for a Day** does the same, and also clears the record once it’s more than a day old.")
             Text("**Missed Calls Only** deletes just the calls you missed.")
             Text("To choose what new people start with, open General settings.")

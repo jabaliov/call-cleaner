@@ -134,6 +134,22 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(plan(rows, delay: .hour, manual: true).last == [0])
         #expect(plan(rows, delay: .hour, now: date(21, 0)).first == [1])
     }
+    @Test func detailsTellWhetherTheyAnswered() {
+        let row = "Alex, Outgoing\u{2009}\u{2009}mobile, Yesterday "
+        #expect(Match.wasAnswered(details: "Outgoing Call, Yesterday, 7:11\u{202F}PM, 2 minutes", row: row) == true)
+        #expect(Match.wasAnswered(details: "Outgoing Call, Yesterday, 7:11\u{202F}PM, 45 seconds", row: row) == true)
+        #expect(Match.wasAnswered(details: "Outgoing Call, Yesterday, 7:11\u{202F}PM, Canceled", row: row) == false)
+        #expect(Match.wasAnswered(details: "Outgoing Call, Wednesday, 7:11 PM, 2 minutes", row: row) == nil)   // another call
+        #expect(Match.wasAnswered(details: "Outgoing Call, Yesterday, 7:11 PM", row: row) == nil)
+        #expect(Match.wasAnswered(details: "Outgoing Call, Yesterday, 7:11 PM, 0 seconds", row: row) == nil)
+        #expect(Match.wasAnswered(details: "Incoming Call, Yesterday, 7:11 PM, 2 minutes", row: row) == nil)
+    }
+    @Test func answeredOutgoingCallSettlesOlderOnes() {
+        let rows = ["Alex, Outgoing mobile, 7:00 PM", "Alex, Outgoing mobile, 6:00 PM", "Alex, Missed call, Incoming mobile, 5:00 PM"]
+        let r = Rule(id: UUID(), names: ["Alex"], numbers: [], calls: .exceptMissed)
+        let p = AttemptPlan(rows, [r], outcomes: [.outgoing, .answered, .missed], now: date(20, 0), calendar: calendar) { _ in date(20, 0) }
+        #expect(p.first == [2] && p.last == [1])
+    }
     @Test func recordClearsAfterADay() {
         let rows = ["Alex, Missed call, Incoming mobile, 7:00 PM", "Alex, Missed call, Incoming mobile, Yesterday", "Alex, Outgoing mobile, Sunday"]
         #expect(plan(rows, .exceptMissedDay).first == [2])
