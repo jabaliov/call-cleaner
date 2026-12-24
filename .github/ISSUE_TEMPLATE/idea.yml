@@ -4,5 +4,5 @@ labels: [enhancement]
 body:
   - type: textarea
     id: idea
-    attributes: { label: What would you like to do?, description: "Describe the problem first, then your idea. Please don't share real call data." }
+    attributes: { label: "What would you like to do?", description: "Describe the problem first, then your idea. Please don't share real call data." }
     validations: { required: true }
