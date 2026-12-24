@@ -29,6 +29,7 @@ ditto -c -k --norsrc --noextattr --keepParent "$APP" build/CallCleaner.zip
 (cd build && shasum -a 256 CallCleaner.zip > CallCleaner.zip.sha256 && cat CallCleaner.zip.sha256)
 if [[ "${1:-}" == --install ]]; then
   osascript -e 'tell application id "io.github.jabaliov.callcleaner" to quit' 2>/dev/null || true
+  for _ in {1..20}; do pgrep -xq "Call Cleaner" || break; sleep 0.5; done
   rm -rf "/Applications/Call Cleaner.app"; ditto "$APP" "/Applications/Call Cleaner.app"
   open "/Applications/Call Cleaner.app"
 fi

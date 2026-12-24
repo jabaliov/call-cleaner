@@ -25,6 +25,8 @@ struct RootView: View {
 
 struct PeopleView: View {
     @Environment(Model.self) private var model
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @State private var adding = Model.shared.demo == "add"
     @State private var pending: Person?
 
@@ -68,6 +70,18 @@ struct PeopleView: View {
             if model.people.isEmpty { ChoicesSection() }   // adding someone comes first
         }
         .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                HStack {
+                    Button("Settings…", systemImage: "gearshape") { model.settingsTab = "general"; openSettings() }
+                    Spacer()
+                    HelpLink { openWindow(id: "help") }
+                }
+                .padding(.horizontal, 20).padding(.vertical, 10)
+            }
+            .background(.bar)
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Toggle("Hide Names", systemImage: model.discreet ? "eye.slash" : "eye", isOn: $model.discreet)
@@ -93,7 +107,6 @@ struct PeopleView: View {
 /// Explains each optional feature in place, with the choice right beside it. A row leaves once the person decides.
 struct ChoicesSection: View {
     @Environment(Model.self) private var model
-    @Environment(\.openSettings) private var openSettings
     var body: some View {
         if !model.openChoices.isEmpty {
             Section {
@@ -113,11 +126,7 @@ struct ChoicesSection: View {
             } header: {
                 Text("Choose What Suits You")
             } footer: {
-                HStack {
-                    Text("You can change these at any time in Settings.")
-                    Spacer()
-                    Button("Settings…") { model.settingsTab = "general"; openSettings() }
-                }
+                Text("You can change these at any time in Settings.")
             }
         }
     }

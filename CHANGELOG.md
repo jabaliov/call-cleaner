@@ -6,6 +6,7 @@ This project follows [Semantic Versioning](https://semver.org).
 
 - The main window now explains the optional features and lets you choose right there
 - Clearer permission pages that say what each permission is and isn't used for
+- Settings and Help buttons that are always in the main window
 - New Help window with a button for each answer
 - The menu bar icon and menu show whether cleanup is working
 - New Cleanup menu with Clean Now (Command-K)

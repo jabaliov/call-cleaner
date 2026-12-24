@@ -23,7 +23,7 @@ main() {
   codesign --verify --strict --deep -R="identifier \"io.github.jabaliov.callcleaner\" and certificate leaf = H\"$cert\"" "$tmp/app/Call Cleaner.app" \
     || { echo "The signature doesn't match. Nothing was installed."; exit 1; }
 
-  if pgrep -xq "Call Cleaner"; then osascript -e 'tell application id "io.github.jabaliov.callcleaner" to quit' >/dev/null 2>&1 || true; sleep 1; fi
+  if pgrep -xq "Call Cleaner"; then osascript -e 'tell application id "io.github.jabaliov.callcleaner" to quit' >/dev/null 2>&1 || true; for _ in $(seq 20); do pgrep -xq "Call Cleaner" || break; sleep 0.5; done; sleep 1; fi
   rm -rf "$app"
   ditto "$tmp/app/Call Cleaner.app" "$app"
   echo "Installed. Opening Call Cleaner..."
