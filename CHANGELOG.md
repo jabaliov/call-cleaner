@@ -2,6 +2,10 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
+## 3.2.0
+
+- Review Calls: go through your callers and choose Keep or Delete. Each choice is remembered
+
 ## 3.1.0
 
 - New app icon

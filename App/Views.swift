@@ -28,6 +28,7 @@ struct PeopleView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @State private var adding = Model.shared.demo == "add"
+    @State private var reviewing = Model.shared.demo == "review"
     @State private var pending: Person?
 
     var body: some View {
@@ -51,6 +52,15 @@ struct PeopleView: View {
                         Label("Contacts Access Is Off", systemImage: "person.crop.circle.badge.exclamationmark")
                         Text("Call Cleaner needs it to match phone numbers with the names Phone shows.")
                     }
+                }
+            }
+            Section {
+                LabeledContent {
+                    Button("Review…") { reviewing = true }
+                } label: {
+                    Text("Review Calls")
+                    Text(model.undecided > 0 ? "^[\(model.undecided) new caller](inflect: true) to decide on. Keep them or delete their calls."
+                         : "Go through your callers and choose who to keep. You only decide once for each.")
                 }
             }
             Section("People") {
@@ -94,6 +104,7 @@ struct PeopleView: View {
             }
         }
         .sheet(isPresented: $adding) { AddPersonView() }
+        .sheet(isPresented: $reviewing) { ReviewView() }
         .confirmationDialog("Delete all calls with “\(pending.map { directionless(model.displayName($0)) } ?? "")”?",
                             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { p in
             Button("Delete Calls", role: .destructive) { model.deleteCalls(p) }

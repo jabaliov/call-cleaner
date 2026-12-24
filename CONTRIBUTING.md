@@ -26,7 +26,7 @@ To see every screen without permissions, open the built app with one of these:
 
 ```bash
 open -n "build/dd/Build/Products/Debug/Call Cleaner.app" --args --demo main
-# main, welcome, step-access, step-contacts, choices, new, access, nocontacts, add, locked, discreet
+# main, welcome, step-access, step-contacts, choices, new, review, access, nocontacts, add, locked, discreet
 ```
 
 ## Rules that keep people safe

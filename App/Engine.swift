@@ -17,7 +17,7 @@ enum EngineError: LocalizedError, Equatable {
     }
 }
 
-struct ScanResult: Sendable { var deleted = 0; var listChanged = false }
+struct ScanResult: Sendable { var deleted = 0; var listChanged = false; var rows: [String] = [] }
 struct PhoneCheck: Sendable { let rows: Int, deletable: Int, shapes: [String] }
 
 /// Deletes calls through the Phone app's own controls.
@@ -208,6 +208,7 @@ final class Engine: @unchecked Sendable {
             result.deleted += 1
         }
         if result.deleted > 0 { lastList = rows(list).map(\.desc) }
+        result.rows = lastList
         return result
     }
     /// Goes through the whole list. Ignores delays, because the person asked for it now.
@@ -232,6 +233,20 @@ final class Engine: @unchecked Sendable {
         let r = rows(list)
         let deletable = r.filter { actions($0.button).contains { !$0.hasPrefix("AX") && Match.isDeleteAction(Match.actionName($0)) } }.count
         return PhoneCheck(rows: r.count, deletable: deletable, shapes: r.prefix(12).map { Match.masked($0.desc) })
+    }
+    /// Reads the call list from the top without changing it. Rows that stay visible between pages count once.
+    func readAll() throws -> [String] {
+        let (_, list) = try callList()
+        scrollToTop(list)
+        defer { scrollToTop(list) }
+        var out = rows(list).map(\.desc), last = out
+        for _ in 0..<60 where out.count < 1000 {
+            guard pageDown(list) else { break }
+            let now = rows(list).map(\.desc)
+            out += now.dropFirst(Match.overlap(last, now))
+            last = now
+        }
+        return out
     }
     /// Unsaved numbers in the visible part of the list, offered when adding someone.
     func recentNumbers() throws -> [String] {

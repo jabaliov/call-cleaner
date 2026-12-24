@@ -65,6 +65,39 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
     }
 }
 
+@Suite struct Reviewing {
+    let index = ContactIndex([
+        ContactEntry(id: "a", name: "Alex Morgan", aliases: ["Lex"], numbers: ["+44 20 7946 0101"]),
+        ContactEntry(id: "b", name: "Robin", aliases: [], numbers: ["+44 20 7946 0102"]),
+        ContactEntry(id: "c", name: "Robin", aliases: [], numbers: ["+44 20 7946 0103"])])
+
+    @Test func eachCallerOnce() {
+        let c = index.callers(in: ["Missed call, 020 7946 0101, 9:00 AM", "Alex Morgan, mobile", "Lex, mobile", "+1 202 555 0171, 2 calls", "Missed call, +1 (202) 555-0171"])
+        #expect(c.map(\.calls) == [3, 3])
+        #expect(c[0].person?.contactID == "a")
+        #expect(c[1].person?.contactID == nil)
+    }
+    @Test func sharedNameCantBeChosen() { #expect(index.callers(in: ["Robin, mobile"]).first?.person == nil) }
+    @Test func arabicMissedCall() { #expect(index.callers(in: ["مكالمة فائتة، سارة، ٩:٠٠ ص"]).first?.title == "سارة") }
+    @Test func unsavedNameIsFoundAgain() throws {
+        let p = try #require(index.callers(in: ["Example Bank, incoming"]).first?.person)
+        #expect(p.numbers.isEmpty)
+        #expect(index.rule(for: p).rule.covers("Example Bank, incoming"))
+        #expect(!index.rule(for: p).rule.covers("Alex Morgan, mobile"))
+    }
+    @Test func samePerson() {
+        let a = Person(name: "A", numbers: ["+44 20 7946 0101"])
+        #expect(a.isSame(as: Person(name: "B", numbers: ["020 7946 0101"])))
+        #expect(!a.isSame(as: Person(name: "A", numbers: [])))
+        #expect(!a.isSame(as: Person(name: "A", numbers: ["+44 20 7946 0109"])))
+    }
+    @Test func pagesDontCountRowsTwice() {
+        #expect(Match.overlap(["1", "2", "3"], ["2", "3", "4"]) == 2)
+        #expect(Match.overlap(["1", "2"], ["3", "4"]) == 0)
+        #expect(Match.overlap([], ["1"]) == 0)
+    }
+}
+
 @Suite struct Rules {
     let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
     func date(_ h: Int, _ m: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: h, minute: m))! }

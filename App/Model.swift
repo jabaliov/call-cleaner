@@ -28,6 +28,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
 
     // Saved
     private(set) var people: [Person] = []
+    private(set) var kept: [Person] = []
     var autoEnabled = false { didSet { store("auto", autoEnabled); retryAfter = .distantPast; updateState(); if autoEnabled { Task { await scan() } } } }
     var onboarded = false { didSet { store("onboarded2", onboarded) } }
     var runInBackground = true { didSet { store("background", runInBackground) } }
@@ -49,6 +50,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     private(set) var working: Set<UUID> = []
     private(set) var cleaningAll = false
     private(set) var results: [UUID: String] = [:]
+    private var newestRows: [String] = []   // never saved
     private(set) var loginStatus = SMAppService.mainApp.status
     var alert: String?
     var openWindow: (() -> Void)?
@@ -76,6 +78,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         if let demo { loadDemo(demo); return }
         let d = UserDefaults.standard
         if let data = d.data(forKey: "people"), let p = try? JSONDecoder().decode([Person].self, from: data) { people = p }
+        if let data = d.data(forKey: "kept"), let p = try? JSONDecoder().decode([Person].self, from: data) { kept = p }
         if let data = d.data(forKey: "schedule"), let s = try? JSONDecoder().decode(Schedule.self, from: data) { schedule = s }
         requiresUnlock = lock.locked
         discreet = d.bool(forKey: "discreet")
@@ -105,7 +108,11 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     }
 
     private func store(_ key: String, _ value: Any) { defaults?.set(value, forKey: key) }
-    private func savePeople() { if let d = try? JSONEncoder().encode(people) { store("people", d) }; updateState() }
+    private func savePeople() {
+        if let d = try? JSONEncoder().encode(people) { store("people", d) }
+        if let d = try? JSONEncoder().encode(kept) { store("kept", d) }
+        updateState()
+    }
 
     // MARK: Watching
 
@@ -139,6 +146,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         do {
             let r = try await engine.background { try $0.scan(rules) }
             if r.deleted > 0 { cleaned() }
+            if r.rows != newestRows { newestRows = r.rows }
             if r.listChanged || r.deleted > 0 { listChanged = .now }
             setState(.watching)
         } catch {
@@ -232,13 +240,13 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     }
     func add(_ e: ContactEntry) {
         guard !isAdded(e) else { return }
-        people.append(Person(name: e.name, numbers: e.numbers, contactID: e.id)); savePeople()
+        put(Person(name: e.name, numbers: e.numbers, contactID: e.id), .delete); savePeople()
     }
     func add(number raw: String) {
         let n = Match.clean(raw)
         if let e = index.owners(ofNumber: n).first { add(e); return }
         guard !people.contains(where: { $0.numbers.contains { PhoneNumber.same($0, n) } }) else { return }
-        people.append(Person(name: n, numbers: [n])); savePeople()
+        put(Person(name: n, numbers: [n]), .delete); savePeople()
     }
     func set(_ id: UUID, calls: CallFilter? = nil, delay: Delay? = nil) {
         guard let i = people.firstIndex(where: { $0.id == id }) else { return }
@@ -266,6 +274,39 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         if demo != nil { return ["+1 303 555 0142"] }
         let found = (try? await engine.request { try $0.recentNumbers() }) ?? []
         return found.filter { n in !people.contains { $0.numbers.contains { PhoneNumber.same($0, n) } } }
+    }
+
+    // MARK: Reviewing callers
+
+    func decision(_ p: Person) -> Decision? {
+        people.contains { $0.isSame(as: p) } ? .delete : kept.contains { $0.isSame(as: p) } ? .keep : nil
+    }
+    /// New callers among the newest calls, for the hint in the main window.
+    var undecided: Int { index.callers(in: newestRows).count { $0.person.map { decision($0) == nil } ?? false } }
+
+    /// Everyone is on one list at most. Moving someone who is already on the right list keeps their options.
+    private func put(_ p: Person, _ d: Decision) {
+        switch d {
+        case .delete:
+            kept.removeAll { $0.isSame(as: p) }
+            if !people.contains(where: { $0.isSame(as: p) }) { people.append(p) }
+        case .keep:
+            for gone in people where gone.isSame(as: p) { results[gone.id] = nil }
+            people.removeAll { $0.isSame(as: p) }
+            if !kept.contains(where: { $0.isSame(as: p) }) { kept.append(p) }
+        }
+    }
+    func callers() async throws -> [Caller] {
+        if demo != nil { return index.callers(in: Self.demoRows) }
+        guard accessibility else { throw EngineError.noAccess }
+        return index.callers(in: try await engine.request { try $0.readAll() })
+    }
+    /// Saves the choices, then deletes the calls of those newly marked for deletion.
+    func apply(_ choices: [(Person, Decision)]) {
+        let fresh = choices.filter { $0.1 == .delete && decision($0.0) != .delete }.map(\.0)
+        for (p, d) in choices { put(p, d) }
+        savePeople()
+        for p in fresh { if let saved = people.first(where: { $0.isSame(as: p) }) { deleteCalls(saved) } }
     }
 
     // MARK: Contacts
@@ -348,6 +389,8 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
 
     // MARK: Demo (sample data, never touches Phone, Contacts, or saved settings)
 
+    private static let demoRows = ["Missed call, +1 303 555 0142, 9:41 AM", "Robin Clarke, mobile, 9:12 AM", "Alex Morgan, mobile, 8:30 AM", "Sam Rivera, 3 calls, mobile, yesterday",
+        "+1 303 555 0142, yesterday", "Missed call, +1 202 555 0171, yesterday", "Robin Clarke, mobile, yesterday", "Priya Nair, mobile, yesterday", "+44 20 7946 0052, yesterday"]
     private func loadDemo(_ d: String) {
         index = ContactIndex([
             ContactEntry(id: "1", name: "Alex Morgan", aliases: [], numbers: ["+1 202 555 0114"]),
@@ -361,7 +404,8 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         requiresUnlock = d == "locked"
         if d != "choices" && d != "new" { decided = Set(Choice.allCases.map(\.rawValue)) }
         discreet = d == "discreet"
-        if ["main", "nocontacts", "locked", "discreet", "settings", "choices"].contains(d) {
+        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "review"].contains(d) {
+            kept = [Person(name: "Robin Clarke", numbers: ["+44 20 7946 0036"], contactID: "4")]; newestRows = Self.demoRows
             people = index.entries.prefix(3).map { Person(name: $0.name, numbers: $0.numbers, contactID: $0.id) } + [Person(name: "+1 303 555 0199", numbers: ["+1 303 555 0199"])]
             people[1].calls = .missed; people[2].delay = .hour
             autoEnabled = true; state = .watching; lastCleaned = .now.addingTimeInterval(-120); listChanged = lastCleaned

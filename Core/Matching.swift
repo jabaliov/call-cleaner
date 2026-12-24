@@ -87,6 +87,7 @@ enum Match {
         clean(desc).components(separatedBy: ", ").first { p in
             let l = p.lowercased()
             return !p.isEmpty && !l.contains("missed") && !l.contains("incoming") && !l.contains("outgoing") && !l.hasSuffix(" calls")
+                && !["فائتة", "واردة", "صادرة"].contains { l.hasSuffix($0) }
         }
     }
     static func actionName(_ action: String) -> String {

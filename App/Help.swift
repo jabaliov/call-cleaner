@@ -55,7 +55,7 @@ struct HelpView: View {
     @ViewBuilder private func page(_ t: HelpTopic) -> some View {
         switch t {
         case .start:
-            Steps(steps: ["Click the add button (+) and choose people.",
+            Steps(steps: ["Click **Review…** and choose **Keep** or **Delete** for each caller, or click the add button (+) to pick someone.",
                           "Turn on **Automatic Cleanup**. Their calls are deleted from now on.",
                           "To clear old calls with someone, click **Delete Calls** next to their name."])
             note("Deleted calls also disappear from your iPhone. You can’t undo this.")
