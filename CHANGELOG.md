@@ -5,6 +5,7 @@ This project follows [Semantic Versioning](https://semver.org).
 ## 3.1.0
 
 - New app icon
+- The app icon refreshes after an update
 - The main window now explains the optional features and lets you choose right there
 - Clearer permission pages that say what each permission is and isn't used for
 - Settings and Help buttons that are always in the main window

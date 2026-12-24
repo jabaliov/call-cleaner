@@ -146,7 +146,7 @@ Using an AI assistant? Point it at [AGENTS.md](AGENTS.md).
 
 ## Made by
 
-**Mohammed Jabali** ([@jabaliov](https://github.com/jabaliov)) makes small, useful tools and Arabic word games.
+**Mohammed Jabali** ([@jabaliov](https://github.com/jabaliov)) makes small, useful tools and some interesting games.
 
 - [Hazzer Al Kalima](https://github.com/jabaliov/hazzer-al-kalima): an accessible Arabic word puzzle
 - [Rejje Al Laqta](https://github.com/jabaliov/rejje-al-laqta): a daily Arabic puzzle game
