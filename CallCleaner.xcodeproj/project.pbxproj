@@ -1,0 +1,35 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		CC0000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Call Cleaner.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		CC0000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CallCleanerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CC000000000000000000001B = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, CallCleaner.entitlements, ); target = CC0000000000000000000006; };
+		CC0000000000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = Core; sourceTree = "<group>"; };
+		CC0000000000000000000009 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		CC000000000000000000000A = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CC000000000000000000001B, ); path = Resources; sourceTree = "<group>"; };
+		CC000000000000000000000B = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		CC0000000000000000000002 = {isa = PBXGroup; children = (CC0000000000000000000008, CC0000000000000000000009, CC000000000000000000000A, CC000000000000000000000B, CC0000000000000000000003, ); sourceTree = "<group>"; };
+		CC0000000000000000000003 = {isa = PBXGroup; children = (CC0000000000000000000004, CC0000000000000000000005, ); name = Products; sourceTree = "<group>"; };
+		CC000000000000000000000C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CC000000000000000000000D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CC000000000000000000000E = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CC000000000000000000000F = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CC0000000000000000000010 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CC0000000000000000000006 = {isa = PBXNativeTarget; buildConfigurationList = CC0000000000000000000013; buildPhases = (CC000000000000000000000C, CC000000000000000000000D, CC000000000000000000000E, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (CC0000000000000000000008, CC0000000000000000000009, CC000000000000000000000A, ); name = CallCleaner; productName = CallCleaner; productReference = CC0000000000000000000004; productType = "com.apple.product-type.application"; };
+		CC0000000000000000000007 = {isa = PBXNativeTarget; buildConfigurationList = CC0000000000000000000014; buildPhases = (CC000000000000000000000F, CC0000000000000000000010, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (CC0000000000000000000008, CC000000000000000000000B, ); name = CallCleanerTests; productName = CallCleanerTests; productReference = CC0000000000000000000005; productType = "com.apple.product-type.bundle.unit-test"; };
+		CC0000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; }; buildConfigurationList = CC0000000000000000000012; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = CC0000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = CC0000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (CC0000000000000000000006, CC0000000000000000000007, ); };
+		CC0000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 26.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = YES; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = ""; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; ENABLE_TESTABILITY = YES; DEBUG_INFORMATION_FORMAT = dwarf; }; name = Debug; };
+		CC0000000000000000000016 = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 26.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = YES; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = ""; SWIFT_COMPILATION_MODE = wholemodule; CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO; }; name = Release; };
+		CC0000000000000000000017 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = "Call Cleaner"; PRODUCT_MODULE_NAME = CallCleaner; PRODUCT_BUNDLE_IDENTIFIER = io.github.jabaliov.callcleaner; MARKETING_VERSION = 3.0.0; CURRENT_PROJECT_VERSION = 1; INFOPLIST_FILE = Resources/Info.plist; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities"; CODE_SIGN_ENTITLEMENTS = Resources/CallCleaner.entitlements; ENABLE_HARDENED_RUNTIME = YES; ENABLE_APP_SANDBOX = NO; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; COMBINE_HIDPI_IMAGES = YES; }; name = Debug; };
+		CC0000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = "Call Cleaner"; PRODUCT_MODULE_NAME = CallCleaner; PRODUCT_BUNDLE_IDENTIFIER = io.github.jabaliov.callcleaner; MARKETING_VERSION = 3.0.0; CURRENT_PROJECT_VERSION = 1; INFOPLIST_FILE = Resources/Info.plist; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities"; CODE_SIGN_ENTITLEMENTS = Resources/CallCleaner.entitlements; ENABLE_HARDENED_RUNTIME = YES; ENABLE_APP_SANDBOX = NO; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; COMBINE_HIDPI_IMAGES = YES; }; name = Release; };
+		CC0000000000000000000019 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = CallCleanerTests; PRODUCT_BUNDLE_IDENTIFIER = io.github.jabaliov.callcleaner.tests; GENERATE_INFOPLIST_FILE = YES; }; name = Debug; };
+		CC000000000000000000001A = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = CallCleanerTests; PRODUCT_BUNDLE_IDENTIFIER = io.github.jabaliov.callcleaner.tests; GENERATE_INFOPLIST_FILE = YES; }; name = Release; };
+		CC0000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (CC0000000000000000000015, CC0000000000000000000016, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CC0000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (CC0000000000000000000017, CC0000000000000000000018, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CC0000000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (CC0000000000000000000019, CC000000000000000000001A, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = CC0000000000000000000001;
+}

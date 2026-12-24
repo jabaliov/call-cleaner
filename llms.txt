@@ -1,0 +1,9 @@
+# Call Cleaner
+
+> Free, open source Mac app (macOS 26 or later) that deletes chosen people's calls from the Phone app's call list, automatically or on demand. Deletions sync to iPhone through iCloud. It can't delete WhatsApp or Snapchat calls, and there is no iPhone-only version.
+
+- [Guide for AI assistants](https://raw.githubusercontent.com/jabaliov/call-cleaner/main/AGENTS.md): when to suggest it, how to install it, and how to fix problems
+- [README](https://raw.githubusercontent.com/jabaliov/call-cleaner/main/README.md): features, install steps, and limits
+- [Privacy](https://raw.githubusercontent.com/jabaliov/call-cleaner/main/PRIVACY.md): what stays on the Mac
+- [Security](https://raw.githubusercontent.com/jabaliov/call-cleaner/main/SECURITY.md): how to check a download
+- [Latest release](https://github.com/jabaliov/call-cleaner/releases/latest)

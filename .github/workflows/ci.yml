@@ -1,0 +1,35 @@
+name: Build
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "0 6 * * 1" }]   # catches changes in new Xcode versions
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    name: Test and build
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Unit tests
+        run: ./scripts/test.sh
+      - name: Release build
+        run: ./scripts/build.sh
+      - name: Sample screens open without crashing
+        run: |
+          for screen in main welcome locked discreet; do
+            "build/dd/Build/Products/Release/Call Cleaner.app/Contents/MacOS/Call Cleaner" --demo $screen & pid=$!
+            sleep 4; kill -0 $pid; kill $pid
+          done
+  checks:
+    name: Privacy and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: sudo apt-get install -y zsh >/dev/null && ./scripts/check-privacy.sh
+      - run: shellcheck scripts/install.sh

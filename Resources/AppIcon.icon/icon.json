@@ -1,0 +1,11 @@
+{
+  "fill" : { "linear-gradient" : ["extended-srgb:0.02,0.78,0.32,1.0", "extended-srgb:0.00,0.22,0.27,1.0"] },
+  "groups" : [
+    {
+      "layers" : [ { "glass" : false, "image-name" : "artwork.png", "name" : "artwork" } ],
+      "shadow" : { "kind" : "none", "opacity" : 0 },
+      "translucency" : { "enabled" : false, "value" : 0 }
+    }
+  ],
+  "supported-platforms" : { "squares" : ["macOS"] }
+}

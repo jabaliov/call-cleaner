@@ -1,0 +1,26 @@
+name: CodeQL
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "0 7 * * 1" }]
+permissions: { contents: read }
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions: { security-events: write, contents: read, actions: read }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: swift, os: macos-26, mode: manual }
+          - { language: actions, os: ubuntu-latest, mode: none }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: github/codeql-action/init@v3
+        with: { languages: "${{ matrix.language }}", build-mode: "${{ matrix.mode }}", queries: security-extended }
+      - if: matrix.language == 'swift'
+        run: xcodebuild -quiet -project CallCleaner.xcodeproj -scheme CallCleaner -configuration Debug -derivedDataPath build/codeql -destination 'platform=macOS' build
+      - uses: github/codeql-action/analyze@v3

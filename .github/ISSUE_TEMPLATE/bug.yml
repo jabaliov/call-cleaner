@@ -1,0 +1,17 @@
+name: Something isn't working
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes: { value: "**Please don't share real names, phone numbers, or screenshots of your call list.**" }
+  - type: textarea
+    id: what
+    attributes: { label: What happened?, description: What did you expect instead? }
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes: { label: Report, description: "Settings > Permissions > Phone app > Check, then Copy Report. Names and numbers are hidden for you.", render: text }
+  - type: input
+    id: version
+    attributes: { label: App and macOS version, placeholder: "3.0.0, macOS 26.2" }
+    validations: { required: true }

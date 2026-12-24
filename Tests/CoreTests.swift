@@ -1,0 +1,118 @@
+import Foundation
+import Testing
+
+private let index = ContactIndex([
+    ContactEntry(id: "a", name: "Alex Morgan", aliases: ["Dr. Alex Morgan"], numbers: ["+442079460101"]),
+    ContactEntry(id: "b", name: "Robin", aliases: [], numbers: ["+442079460102"]),
+    ContactEntry(id: "c", name: "Robin", aliases: [], numbers: ["+442079460103"])])
+private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 0101"]))
+
+@Suite struct PhoneNumbers {
+    @Test(arguments: [("020 7946 0101", "+44 20 7946 0101"), ("0044 20 7946 0101", "+442079460101"), ("٠٢٠٧٩٤٦٠١٠١", "02079460101"), ("(202) 555-0114", "+1 202 555 0114")])
+    func sameLine(_ a: String, _ b: String) { #expect(PhoneNumber.same(a, b)) }
+
+    @Test(arguments: [("020 7946 0101", "020 7946 0102"), ("101", "020 7946 0101"), ("", ""), ("abc", "020 7946 0101")])
+    func differentLine(_ a: String, _ b: String) { #expect(!PhoneNumber.same(a, b)) }
+
+    @Test func detection() {
+        #expect(PhoneNumber.looksLikeNumber("+1 202 555 0114"))
+        #expect(!PhoneNumber.looksLikeNumber("7:11 PM"))
+    }
+}
+
+@Suite struct Matching {
+    @Test func findsCurrentNameThroughNumber() { #expect(alex.rule.covers("Missed call, Alex Morgan, mobile, 7:11 PM")) }
+    @Test func findsNameWithPrefix() { #expect(alex.rule.covers("Dr. Alex Morgan, mobile")) }
+    @Test func ignoresStaleName() { #expect(!alex.rule.covers("Old Name, mobile")) }
+    @Test func ignoresLongerName() { #expect(!alex.rule.covers("Alex Morgan Smith, mobile")) }
+    @Test func findsNumberRow() { #expect(alex.rule.covers("020 7946 0101, United Kingdom, 4 calls, incoming")) }
+    @Test func sharedNameNeedsNumber() {
+        let r = index.rule(for: Person(name: "Robin", numbers: ["020 7946 0102"]))
+        #expect(r.sharedName)
+        #expect(!r.rule.covers("Robin, mobile"))
+        #expect(r.rule.covers("+44 20 7946 0102, incoming"))
+        #expect(!r.rule.covers("+44 20 7946 0103, incoming"))
+    }
+    @Test func unsavedNumber() {
+        let r = index.rule(for: Person(name: "202 555 0199", numbers: ["202 555 0199"])).rule
+        #expect(r.covers("(202) 555-0199, Washington"))
+        #expect(!r.covers("(202) 555-0198, Washington"))
+    }
+    @Test func nameOnly() {
+        #expect(ContactIndex().rule(for: Person(name: "سارة", numbers: [])).rule.covers("سارة، mobile"))
+        #expect(!index.rule(for: Person(name: "Robin", numbers: [])).rule.covers("Robin, mobile"))
+    }
+    @Test func emptyPersonMatchesNothing() {
+        let r = index.rule(for: Person(name: "", numbers: [])).rule
+        #expect(!r.covers("Alex Morgan, mobile"))
+        #expect(!r.covers(", ,"))
+    }
+    @Test func onlyDeleteControlsArePressed() {
+        #expect(Match.isDelete("Delete"))
+        #expect(!Match.isDelete("Delete Contact"))
+        #expect(!Match.isDelete("trash"))
+        #expect(Match.isDeleteAction("trash"))
+        #expect(!Match.isDeleteAction("Call"))
+        #expect(!Match.isDeleteAction("Block"))
+    }
+    @Test func reportHidesNamesAndNumbers() {
+        let m = Match.masked("Missed call, Alex Morgan, +44 20 7946 0101, 7:11 PM")
+        #expect(m == "Missed call, xxxx xxxxxx, +00 00 0000 0000, 0:00 xx")
+    }
+    @Test func veil() {
+        #expect(veiled("Alex Morgan") == "A••••")
+        #expect(veiled("+1 202 555 0114") == "•••• 14")
+    }
+}
+
+@Suite struct Rules {
+    let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    func date(_ h: Int, _ m: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: h, minute: m))! }
+
+    @Test func missedOnly() {
+        let r = Rule(id: UUID(), names: ["Alex Morgan"], numbers: [], calls: .missed)
+        #expect(r.covers("Missed call, Alex Morgan, mobile, 7:11 PM"))
+        #expect(!r.covers("Alex Morgan, mobile, 7:11 PM"))
+        #expect(!Rule(id: UUID(), names: ["Missed Connections"], numbers: [], calls: .all).covers("Missed call, Alex Morgan"))
+    }
+    @Test func hourDelay() {
+        let r = Rule(id: UUID(), names: ["Alex"], numbers: [], delay: .hour)
+        let now = date(20, 0)
+        #expect(!r.isDue("Alex, mobile, 7:30 PM", firstSeen: .distantPast, now: now, calendar: calendar))
+        #expect(r.isDue("Alex, mobile, 6:30 PM", firstSeen: now, now: now, calendar: calendar))
+        #expect(r.isDue("Alex, mobile, 18:30", firstSeen: now, now: now, calendar: calendar))
+    }
+    @Test func delayNeverCutShortAtMidnight() {
+        let r = Rule(id: UUID(), names: ["Alex"], numbers: [], delay: .hour)
+        #expect(!r.isDue("Alex, mobile, Yesterday", firstSeen: .distantPast, now: date(0, 10), calendar: calendar))
+        #expect(r.isDue("Alex, mobile, Yesterday", firstSeen: date(1, 30), now: date(1, 30), calendar: calendar))
+    }
+    @Test func dayDelay() {
+        let r = Rule(id: UUID(), names: ["Alex"], numbers: [], delay: .day)
+        #expect(!r.isDue("Alex, mobile, Yesterday", firstSeen: .distantPast, now: date(23, 0), calendar: calendar))
+        #expect(r.isDue("Alex, mobile, Sunday", firstSeen: date(9, 0), now: date(9, 0), calendar: calendar))
+        #expect(r.isDue("Alex, mobile, 01/03/2026", firstSeen: date(9, 0), now: date(9, 0), calendar: calendar))
+    }
+    @Test func rowWithoutTimeCountsFromFirstSeen() {
+        let r = Rule(id: UUID(), names: ["Alex"], numbers: [], delay: .hour)
+        #expect(!r.isDue("Alex, mobile", firstSeen: date(9, 30), now: date(10, 0), calendar: calendar))
+        #expect(r.isDue("Alex, mobile", firstSeen: date(8, 30), now: date(10, 0), calendar: calendar))
+    }
+    @Test func schedule() {
+        let day = Schedule(enabled: true, from: 9 * 60, to: 17 * 60), night = Schedule(enabled: true, from: 22 * 60, to: 6 * 60)
+        #expect(day.allows(date(9, 0), calendar: calendar) && !day.allows(date(17, 0), calendar: calendar))
+        #expect(night.allows(date(23, 0), calendar: calendar) && night.allows(date(5, 59), calendar: calendar) && !night.allows(date(12, 0), calendar: calendar))
+        #expect(Schedule().allows(date(3, 0), calendar: calendar))
+    }
+    @Test func olderSavedPeopleStillLoad() throws {
+        let old = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Alex","numbers":["+12025550114"]}]"#
+        let p = try JSONDecoder().decode([Person].self, from: Data(old.utf8))
+        #expect(p.first?.calls == .all && p.first?.delay == Delay.none)
+    }
+    @Test func versions() throws {
+        #expect(try #require(Version("3.0.0")) < #require(Version("v3.0.1")))
+        #expect(try #require(Version("3.9")) < #require(Version("3.10")))
+        #expect(try #require(Version("3.0")) == #require(Version("3.0.0")))
+        #expect(Version("nightly") == nil)
+    }
+}

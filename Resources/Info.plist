@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>NSContactsUsageDescription</key><string>Call Cleaner matches the names shown in Phone with the phone numbers you chose. Your contacts stay on this Mac.</string>
+	<key>CFBundleDisplayName</key><string>Call Cleaner</string>
+</dict></plist>
