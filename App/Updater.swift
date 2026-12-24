@@ -69,6 +69,7 @@ import Security
               b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version else { throw Failure("The download isn’t a valid copy of Call Cleaner.") }
         guard isSignedLikeThisApp(new) else { throw Failure("The download has a different signature, so it wasn’t installed.") }
         _ = try fm.replaceItemAt(app, withItemAt: new)
+        try? fm.setAttributes([.modificationDate: Date.now], ofItemAtPath: app.path)   // makes macOS refresh the icon
     }
     nonisolated static func isSignedLikeThisApp(_ url: URL) -> Bool {
         var me: SecCode?, mine: SecStaticCode?, requirement: SecRequirement?, other: SecStaticCode?

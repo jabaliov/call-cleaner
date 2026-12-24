@@ -25,6 +25,7 @@ else
 fi
 codesign --verify --strict --deep "$APP"
 rm -f build/CallCleaner.zip
+touch "$APP"  # a new date makes macOS refresh the icon after an update
 ditto -c -k --norsrc --noextattr --keepParent "$APP" build/CallCleaner.zip
 (cd build && shasum -a 256 CallCleaner.zip > CallCleaner.zip.sha256 && cat CallCleaner.zip.sha256)
 if [[ "${1:-}" == --install ]]; then

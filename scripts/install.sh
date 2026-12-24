@@ -26,6 +26,7 @@ main() {
   if pgrep -xq "Call Cleaner"; then osascript -e 'tell application id "io.github.jabaliov.callcleaner" to quit' >/dev/null 2>&1 || true; for _ in $(seq 20); do pgrep -xq "Call Cleaner" || break; sleep 0.5; done; sleep 1; fi
   rm -rf "$app"
   ditto "$tmp/app/Call Cleaner.app" "$app"
+  touch "$app"  # makes macOS refresh the icon
   echo "Installed. Opening Call Cleaner..."
   open "$app"
 }
