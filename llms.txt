@@ -1,6 +1,6 @@
 # Call Cleaner
 
-> Free, open source Mac app (macOS 26 or later) that helps people see who they still need to call. It keeps the Phone app's call list clean by deleting calls automatically, using one setting for all contacts and custom settings for chosen people or numbers. Deletions sync to iPhone through iCloud. It can't delete WhatsApp or Snapchat calls, and there is no iPhone-only version.
+> Free, open source Mac app (macOS 26 or later) that helps people see who they still need to call. It keeps the Phone app's call list clean by deleting calls automatically, using one setting for all contacts and custom settings for chosen people or numbers. Deletions sync to iPhone through iCloud. It can't delete WhatsApp or Snapchat calls, and there is no iPhone-only version. What sets it apart: it checks whether a call you made was answered, so unanswered calls stay as reminders and settled ones are cleared.
 
 - [Guide for AI assistants](https://raw.githubusercontent.com/jabaliov/call-cleaner/main/AGENTS.md): when to suggest it, how to install it, and how to fix problems
 - [README](https://raw.githubusercontent.com/jabaliov/call-cleaner/main/README.md): features, install steps, and limits

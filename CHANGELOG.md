@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## 4.0.0
 
+**Know who to call next.** Your call list stays down to the people you still need to talk to.
+
 - One setting for everyone in your contacts, and a separate one for numbers that aren't saved
 - Custom: give a person or number their own setting. It always wins over the one for everyone
 - Keep Missed Calls: missed calls, and calls you made that nobody answered, stay until you talk. Then they're cleared. They can also clear after a day

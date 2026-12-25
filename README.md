@@ -4,8 +4,10 @@
 
 # Call Cleaner
 
-**Know who to call next.**<br>
-Call Cleaner keeps the call list on your Mac and iPhone clean. Once you talk, those calls are cleared. What's left is who you still need to talk to.
+### Know who to call next.
+
+Your call list, down to the people you still need to talk to.<br>
+Call Cleaner is a free Mac app that clears the calls you're done with, on your Mac and iPhone.
 
 [![Build](https://github.com/jabaliov/call-cleaner/actions/workflows/ci.yml/badge.svg)](https://github.com/jabaliov/call-cleaner/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/jabaliov/call-cleaner/actions/workflows/codeql.yml/badge.svg)](https://github.com/jabaliov/call-cleaner/actions/workflows/codeql.yml)
@@ -13,24 +15,40 @@ Call Cleaner keeps the call list on your Mac and iPhone clean. Once you talk, th
 ![macOS 26 or later](https://img.shields.io/badge/macOS-26%20or%20later-black?logo=apple)
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[**Download**](https://github.com/jabaliov/call-cleaner/releases/latest/download/CallCleaner.zip) · [Install](#install) · [How it works](#how-it-works) · [Limits](#what-it-cant-do) · [Privacy](PRIVACY.md)
+[**Download**](https://github.com/jabaliov/call-cleaner/releases/latest/download/CallCleaner.zip) · [Why it's different](#why-its-different) · [Install](#install) · [How it works](#how-it-works) · [Limits](#what-it-cant-do) · [Privacy](PRIVACY.md)
 
 <img src="docs/images/hero.png" width="860" alt="Call Cleaner with one setting for everyone in Contacts and a short Custom list of sample people">
 
 </div>
 
-## What it does
+## One look, and you know
 
-A call list fills up with calls you're already done with, and the ones that still matter get lost. Call Cleaner is a small, free Mac app that clears the first kind for you, so a quick look tells you who to call back.
+Someone called while you were busy. You called someone who didn't pick up. A day later both are buried under calls you've already dealt with.
 
-- **One setting for everyone.** Choose once what stays for all your contacts. New contacts follow it too.
-- **Keep Missed Calls.** Missed calls, and calls you made that nobody answered, stay until you talk. Then they're cleared, whoever called.
-- **Custom.** Give anyone their own setting: keep every call with a client, or delete every call from a number you don't need to see.
-- **Delete Calls Once.** Clear every call with someone, without adding them to a list.
-- **You decide first.** Nothing is deleted until you choose. Before the first cleanup you see how many calls match, and you can start with new calls only.
-- **Careful by design.** Calls stay for a day before they're cleared, unless you choose otherwise. When it isn't certain who a call was with, it stays.
-- **Discreet.** Lock the window with Touch ID, hide names, and use a plain menu bar icon.
-- **Works with Shortcuts and Siri.** Clean Now, Set Automatic Cleanup, and Get Cleanup Status.
+Call Cleaner turns the list back into something useful. **Talked? Those calls are cleared. Still waiting? They stay.**
+
+<div align="center">
+<img src="docs/images/call-list.png" width="860" alt="Illustration. A call list with eight calls and five people. With Call Cleaner, only the three people you still need to talk to are left">
+</div>
+
+## Why it's different
+
+**It knows when you've talked.** Phone's list doesn't say whether a call you made was answered. Call Cleaner checks the call's details. If nobody answered, the call stays as a reminder. Once you talk, that call and everything before it are cleared, whoever called.
+
+**One choice covers everyone.** Pick what stays once, and it applies to all your contacts, including people you add later. There's no list to build or keep up to date.
+
+**Exceptions are easy.** Keep every call with a client. Delete every call from a number you don't want to see. Add them to **Custom** and their setting always wins.
+
+**When in doubt, it keeps the call.** Nothing is deleted until you choose, and you see how many calls match before the first cleanup. Calls stay for a day first, unless you change that. If two contacts share a name, their calls stay and the app tells you why.
+
+**Your calls are your business.** No account, no tracking, no server. Names and numbers never leave your Mac, and the code is open for anyone to check.
+
+### Also inside
+
+- **Delete Calls Once:** clear every call with someone, without adding them to a list
+- **Discreet:** lock the window with Touch ID, hide names, and use a plain menu bar icon
+- **Schedule:** clean only during the hours you choose
+- **Shortcuts and Siri:** Clean Now, Set Automatic Cleanup, and Get Cleanup Status
 
 ### What stays?
 
