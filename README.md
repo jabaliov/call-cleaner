@@ -26,6 +26,7 @@ A call list fills up with calls you're already done with, and the ones that stil
 - **One setting for everyone.** Choose once what stays for all your contacts. New contacts follow it too.
 - **Keep Missed Calls.** Missed calls, and calls you made that nobody answered, stay until you talk. Then they're cleared, whoever called.
 - **Custom.** Give anyone their own setting: keep every call with a client, or delete every call from a number you don't need to see.
+- **Delete Calls Once.** Clear every call with someone, without adding them to a list.
 - **You decide first.** Nothing is deleted until you choose. Before the first cleanup you see how many calls match, and you can start with new calls only.
 - **Careful by design.** Calls stay for a day before they're cleared, unless you choose otherwise. When it isn't certain who a call was with, it stays.
 - **Discreet.** Lock the window with Touch ID, hide names, and use a plain menu bar icon.

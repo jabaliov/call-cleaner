@@ -61,6 +61,8 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     private var foundShared: [String] = []   // not saved
     private var hiddenShared: Set<String> = []
     private(set) var results: [UUID: String] = [:]
+    struct Once { let person: Person; var result: String? }
+    private(set) var once: [Once] = []   // never saved
     /// A stronger setting that waits for a yes.
     var proposal: Proposal?
     private(set) var loginStatus = SMAppService.mainApp.status
@@ -293,6 +295,29 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
             } catch { alert = error.localizedDescription }
         }
     }
+    /// Deletes every call with someone now and saves nothing about them. Their next calls follow the usual settings.
+    func deleteOnce(_ p: Person) {
+        guard !once.contains(where: { $0.result == nil }) else { return }
+        once.removeAll { $0.person.isSame(as: p) }
+        once.append(Once(person: p))
+        func finish(_ s: String?) {
+            guard let i = once.firstIndex(where: { $0.person.isSame(as: p) }) else { return }
+            if let s { once[i].result = s } else { once.remove(at: i) }
+        }
+        guard demo == nil else { finish("Deleted 3 entries"); return }
+        var all = p; all.calls = .all; all.delay = .none
+        let found = index.rule(for: all), book = RuleBook(custom: [found.rule])
+        Task {
+            do {
+                let n = try await engine.request { try $0.clean(book, ignoringDelay: true) }
+                if n > 0 { cleaned() }
+                finish(n == 1 ? "Deleted 1 entry" : n > 1 ? "Deleted \(n) entries" : found.sharedName ? "Kept, because another contact has this name" : "No calls found")
+            } catch { finish(nil); alert = error.localizedDescription }
+        }
+    }
+    func once(for p: Person) -> Once? { once.first { $0.person.isSame(as: p) } }
+    var deletingOnce: Bool { once.contains { $0.result == nil } }
+
     /// Who called lately. People the row can't identify are left out.
     func recentCallers() async -> [Caller] {
         let rows = demo != nil ? Self.demoRows : (try? await engine.request { try $0.newest() }) ?? []
@@ -455,7 +480,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         if d != "choices" && d != "new" { decided = Set(Choice.allCases.map(\.rawValue)) }
         discreet = d == "discreet"
         if d == "count" { proposal = Proposal(group: .contacts, calls: .exceptMissed) }
-        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "add", "moved", "confirm", "shared"].contains(d) {
+        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "add", "once", "moved", "confirm", "shared"].contains(d) {
             contacts.calls = .exceptMissed
             let e = index.entries
             func person(_ i: Int, _ calls: CallFilter) -> Person { Person(name: e[i].name, numbers: e[i].numbers, contactID: e[i].id, calls: calls) }

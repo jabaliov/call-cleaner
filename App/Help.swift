@@ -68,6 +68,7 @@ struct HelpView: View {
             note("Your Mac needs to be on and awake.")
         case .rules:
             Text("One setting covers everyone. **Custom** is for people who need their own, and it always wins.")
+            Text("To clear someone’s calls without giving them a setting, click the add button (+), then choose **Delete Calls Once** from their Add menu.")
             Text("**Keep All Calls** deletes nothing.")
             Text("**Keep Missed Calls** keeps a record of missed calls and calls you made. Once you talk, that call and everything before it are deleted, whoever called.")
             Text("**Keep Missed Calls for a Day** does the same, and also clears the record once it’s more than a day old.")

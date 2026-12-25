@@ -28,7 +28,7 @@ struct PeopleView: View {
     @Environment(Model.self) private var model
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
-    @State private var adding = Model.shared.demo == "add"
+    @State private var adding = ["add", "once"].contains(Model.shared.demo)
     @State private var change = Model.shared.demo == "confirm" ? Model.shared.custom.last.map { CustomChange(person: $0, calls: .all) } : nil
 
     var body: some View {
@@ -221,7 +221,7 @@ struct FirstCleanupView: View {
 }
 
 /// Something that deletes one person’s calls, waiting for a yes.
-struct CustomChange: Identifiable { let person: Person, calls: CallFilter; var id: UUID { person.id } }
+struct CustomChange: Identifiable { let person: Person, calls: CallFilter; var once = false; var id: UUID { person.id } }
 
 private struct ConfirmChange: ViewModifier {
     @Environment(Model.self) private var model
@@ -234,12 +234,12 @@ private struct ConfirmChange: ViewModifier {
     }
     func body(content: Content) -> some View {
         content.confirmationDialog(title, isPresented: Binding(get: { change != nil }, set: { if !$0 { change = nil } }), presenting: change) { c in
-            Button("Delete Calls", role: .destructive) { model.set(c.person, calls: c.calls, cleaning: true) }
+            Button("Delete Calls", role: .destructive) { if c.once { model.deleteOnce(c.person) } else { model.set(c.person, calls: c.calls, cleaning: true) } }
             Button("Cancel", role: .cancel) {}
         } message: { c in
             Text((c.calls.keepsAttempts ? "This deletes the last call where you talked and everything before it. " : "")
                  + "Calls already in the list are removed from all your devices. You can’t undo this."
-                 + (model.autoEnabled ? " New calls are deleted automatically." : ""))
+                 + (c.once ? " Nothing is added to Custom, and new calls follow your usual settings." : model.autoEnabled ? " New calls are deleted automatically." : ""))
         }
     }
 }
@@ -459,7 +459,7 @@ struct AddPersonView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var recent: [Caller] = []
-    @State private var change: CustomChange?
+    @State private var change = Model.shared.demo == "once" ? Model.shared.index.entries.first.map { CustomChange(person: Person(name: $0.name, numbers: $0.numbers, contactID: $0.id), calls: .all, once: true) } : nil
     @FocusState private var searching: Bool
 
     private var typedNumber: String? {
@@ -509,19 +509,22 @@ struct AddPersonView: View {
         .confirms($change)
     }
     private func row(_ p: Person, subtitle: String) -> some View {
-        let name = PhoneNumber.looksLikeNumber(p.name) ? isolated(p.name) : p.name
+        let name = PhoneNumber.looksLikeNumber(p.name) ? isolated(p.name) : p.name, once = model.once(for: p)
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).lineLimit(1)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(once?.result ?? subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            if let saved = model.custom(for: p) { Label(saved.calls.title, systemImage: "checkmark").foregroundStyle(.secondary) }
+            if let once, once.result == nil { ProgressView().controlSize(.small).accessibilityLabel("Deleting calls") }
+            else if let saved = model.custom(for: p) { Label(saved.calls.title, systemImage: "checkmark").foregroundStyle(.secondary) }
             else {
                 Menu("Add") {
                     ForEach(CallFilter.offered, id: \.self) { c in
                         Button(c.title) { if c == .none { model.set(p, calls: c) } else { change = CustomChange(person: p, calls: c) } }
                     }
+                    Divider()
+                    Button("Delete Calls Once…") { change = CustomChange(person: p, calls: .all, once: true) }.disabled(model.deletingOnce)
                 }
                 .fixedSize().accessibilityLabel("Add \(name)")
             }

@@ -147,6 +147,12 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(names([answered], book(.none)).isEmpty)
         #expect(names([answered], book(.exceptMissed, since: day(9))).isEmpty)
     }
+    @Test func deletingOnceTakesEverythingWithOnePerson() {
+        let b = RuleBook(custom: [index.rule(for: Person(name: "Alex Morgan", numbers: ["+44 20 7946 0101"], contactID: "a", calls: .all)).rule])
+        let rows = ["Alex Morgan, Missed call, Incoming mobile, 7:00 PM", "Jamie Chen, Incoming mobile, Sunday", "Lex, Outgoing mobile, Yesterday", "+1 303 555 0142, Incoming, Sunday"]
+        let p = CleanupPlan(rows, b, ignoringDelay: true, now: now, calendar: calendar) { _ in now }
+        #expect(p.first == [0, 2] && p.last.isEmpty)
+    }
     @Test func customWins() {
         let rows = ["Alex Morgan, Incoming mobile, Sunday", "Jamie Chen, Incoming mobile, Sunday"]
         let alex = Person(name: "Alex Morgan", numbers: ["+44 20 7946 0101"], contactID: "a", calls: .none), jamie = Person(name: "Jamie Chen", numbers: ["+1 202 555 0127"], calls: .all)

@@ -11,6 +11,7 @@ This project follows [Semantic Versioning](https://semver.org).
 - Before a setting for everyone first deletes anything, you see how many calls match and can choose Only New Calls
 - Calls stay for a day before the settings for everyone delete them. You can change this
 - To tell whether a call you made was answered, the app now selects it in Phone and reads its details. This never dials
+- Delete Calls Once: delete every call with someone without adding them to Custom
 - When two contacts share a name, their calls stay. The main window now tells you and explains how to fix it
 - Clean Now follows your delay. Delete Calls Now for one person still deletes right away
 
