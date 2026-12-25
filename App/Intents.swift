@@ -2,7 +2,7 @@ import AppIntents
 
 struct CleanNowIntent: AppIntent {
     static let title: LocalizedStringResource = "Clean Now"
-    static let description = IntentDescription("Deletes the calls of everyone on your Call Cleaner list. You can’t undo this.")
+    static let description = IntentDescription("Goes through your call list now and deletes what your settings don’t keep. You can’t undo this.")
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         let n = try await Model.shared.cleanNow()
         return .result(value: n, dialog: n == 0 ? "No calls to delete." : "Deleted \(n) entries.")

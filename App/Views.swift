@@ -12,24 +12,24 @@ struct RootView: View {
             else if !model.accessibility { AccessLostView() }
             else { PeopleView() }
         }
-        .frame(minWidth: 480, idealWidth: 540, minHeight: 520, idealHeight: 600)
+        .frame(minWidth: 480, idealWidth: 540, minHeight: 520, idealHeight: 710)
         .transformEnvironment(\.controlActiveState) { if model.demo != nil { $0 = .key } }   // sample screens always look active
         .onAppear { model.openWindow = { openWindow(id: "main") } }
         .alert("Couldn’t Finish", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK") {}
         } message: { Text(model.alert ?? "") }
+        .sheet(item: $model.proposal) { FirstCleanupView(proposal: $0) }
     }
 }
 
-// MARK: - People
+// MARK: - Main window
 
 struct PeopleView: View {
     @Environment(Model.self) private var model
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @State private var adding = Model.shared.demo == "add"
-    @State private var reviewing = Model.shared.demo == "review"
-    @State private var pending: Person?
+    @State private var change = Model.shared.demo == "confirm" ? Model.shared.custom.last.map { CustomChange(person: $0, calls: .all) } : nil
 
     var body: some View {
         @Bindable var model = model
@@ -37,47 +37,51 @@ struct PeopleView: View {
             Section {
                 Toggle(isOn: $model.autoEnabled) {
                     Text("Automatic Cleanup")
-                    Text("Deletes calls with these people as soon as they reach this Mac, including recent calls already in the list.")
+                    Text("Keeps your call list the way you choose below, on your Mac and iPhone.")
                 }
                 if model.autoEnabled { StatusRow() }
-                else if !model.people.isEmpty { Text("While this is off, calls stay until you click Delete Calls.").foregroundStyle(.secondary) }
+                else if model.hasRules { Text("While this is off, calls stay in the list.").foregroundStyle(.secondary) }
             }
             UpdateSection()
-            if !model.people.isEmpty { ChoicesSection() }
             if !model.contactsAllowed {
                 Section {
                     LabeledContent {
                         Button(model.contactsStatus == .notDetermined ? "Allow Access" : "Open System Settings") { model.requestContacts() }
                     } label: {
                         Label("Contacts Access Is Off", systemImage: "person.crop.circle.badge.exclamationmark")
-                        Text("Call Cleaner needs it to match phone numbers with the names Phone shows.")
+                        Text("The settings for everyone are paused until Call Cleaner can tell who is in your contacts.")
                     }
                 }
             }
+            Section("Everyone") {
+                everyone("People in Contacts", .contacts)
+                everyone("Numbers Not in Contacts", .unsaved)
+                if model.contacts.calls != .none || model.unsaved.calls != .none {
+                    Picker(selection: $model.delay) { DelayOptions() } label: {
+                        Text("When to Delete")
+                        if model.delay != .none { Text("Calls stay in the list at least this long.") }
+                    }
+                }
+            }
+            if model.cameFromOldList, !model.sameAsEveryone.isEmpty { SameSettingSection() }
             Section {
-                LabeledContent {
-                    Button("Review…") { reviewing = true }
-                } label: {
-                    Text("Review Calls")
-                    Text(model.undecided > 0 ? "^[\(model.undecided) new caller](inflect: true) to decide on. Keep them or delete their calls."
-                         : "Go through your callers and choose who to keep. You only decide once for each.")
+                ForEach(model.custom) { p in PersonRow(person: p) { change = $0 } }
+                if model.custom.isEmpty {
+                    Text("Nobody yet. Add someone to give them their own setting.").foregroundStyle(.secondary)
                 }
-            }
-            Section("People") {
-                if model.people.isEmpty {
-                    ContentUnavailableView {
-                        Label("No People", systemImage: "person.crop.circle.badge.plus")
-                    } description: {
-                        Text("Add the people whose calls you don’t want to keep.")
-                    } actions: {
-                        Button("Add Person…") { adding = true }
-                    }
-                    .frame(maxWidth: .infinity)
-                } else {
-                    ForEach(model.people) { p in PersonRow(person: p) { pending = p } }
+            } header: {
+                HStack {
+                    Text("Custom")
+                    Spacer()
+                    Button("Add", systemImage: "plus") { adding = true }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Give someone their own setting")
+                        .keyboardShortcut("n")
                 }
+            } footer: {
+                if !model.custom.isEmpty { Text("These settings replace the ones for everyone.") }
             }
-            if model.people.isEmpty { ChoicesSection() }   // adding someone comes first
+            ChoicesSection()
         }
         .formStyle(.grouped)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -97,23 +101,128 @@ struct PeopleView: View {
                 Toggle("Hide Names", systemImage: model.discreet ? "eye.slash" : "eye", isOn: $model.discreet)
                     .help(model.discreet ? "Show names and numbers" : "Hide names and numbers")
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Add Person", systemImage: "plus") { adding = true }
-                    .help("Add a person")
-                    .keyboardShortcut("n")
-            }
         }
         .sheet(isPresented: $adding) { AddPersonView() }
-        .sheet(isPresented: $reviewing) { ReviewView() }
-        .confirmationDialog("Delete \(pending.map { $0.calls == .missed ? "missed calls" : $0.calls.keepsAttempts ? "answered calls" : "all calls" } ?? "calls") with “\(pending.map { directionless(model.displayName($0)) } ?? "")”?",
-                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { p in
-            Button("Delete Calls", role: .destructive) { model.deleteCalls(p) }
-            Button("Cancel", role: .cancel) {}
-        } message: { p in
-            Text((p.calls.keepsAttempts ? "This deletes the last call where you talked and everything before it. " : "")
-                 + "Calls are removed from the list on all your devices. You can’t undo this.")
+        .confirms($change)
+    }
+    private func everyone(_ title: LocalizedStringKey, _ g: Model.Group) -> some View {
+        let s = model.setting(g)
+        return Picker(selection: Binding(get: { s.calls }, set: { model.choose($0, for: g) })) { CallFilterOptions(current: s.calls) } label: {
+            Text(title)
+            Text(s.calls.explanation)
+            if let since = s.since { Text("Calls before \(since.formatted(date: .abbreviated, time: .omitted)) stay.") }
         }
     }
+}
+
+extension CallFilter {
+    var title: LocalizedStringKey {
+        switch self {
+        case .none: "Keep All Calls"
+        case .exceptMissed: "Keep Missed Calls"
+        case .exceptMissedDay: "Keep Missed Calls for a Day"
+        case .missed: "Delete Missed Calls Only"
+        case .all: "Delete All Calls"
+        }
+    }
+    var explanation: LocalizedStringKey {
+        switch self {
+        case .none: "Nothing is deleted."
+        case .exceptMissed: "Missed calls stay until you talk."
+        case .exceptMissedDay: "Missed calls stay until you talk, or for a day."
+        case .missed: "Only missed calls are deleted."
+        case .all: "Missed calls are deleted too."
+        }
+    }
+    static let offered: [CallFilter] = [.none, .exceptMissed, .exceptMissedDay, .all]
+}
+
+/// Offered once to people who come from a version where everyone had to be added.
+struct SameSettingSection: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        let n = model.sameAsEveryone.count
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(n == 1 ? "1 person in Custom has the same setting as everyone" : "\(n) people in Custom have the same setting as everyone")
+                Text("You can take them off the Custom list. From then on, the settings for everyone decide what stays and when it’s deleted.")
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Keep Separate") { withAnimation { model.keepSeparate() } }
+                    Button("Take Off the List") { withAnimation { model.followEveryone() } }
+                }
+            }
+        }
+    }
+}
+
+/// Asks what to do with calls that are already there before a setting for everyone first deletes anything.
+struct FirstCleanupView: View {
+    @Environment(Model.self) private var model
+    let proposal: Model.Proposal
+    @State private var count: Preview?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "clock.arrow.circlepath").font(.system(size: 36)).foregroundStyle(.tint).accessibilityHidden(true)
+            Text("Clean calls already in your list?").font(.title2.bold()).multilineTextAlignment(.center)
+            Group {
+                if let c = count {
+                    if c.calls == 0 { Text("No calls to delete were found yet.") }
+                    else {
+                        Text("\(c.calls == 1 ? "1 call" : "\(c.calls) calls") with \(c.people == 1 ? "1 person" : "\(c.people) people") can be deleted now. They’re removed from all your devices, and you can’t undo this.")
+                        if proposal.calls.keepsAttempts {
+                            Text("The final number may be higher, because calls you made are checked one by one first.").foregroundStyle(.secondary)
+                        }
+                    }
+                } else if let problem { Text("Your calls couldn’t be counted. \(problem)") }
+                else { ProgressView("Counting your calls…").controlSize(.small) }
+                if count != nil || problem != nil { Text("With Only New Calls, cleanup starts with tomorrow’s calls.").foregroundStyle(.secondary) }
+            }
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Cancel", role: .cancel) { model.proposal = nil }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if let c = count, c.calls > 0 {
+                    Button(c.calls == 1 ? "Delete 1 Call" : "Delete \(c.calls) Calls", role: .destructive) { model.accept(proposal, includingOld: true) }
+                }
+                Button("Only New Calls") { model.accept(proposal, includingOld: false) }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(count == nil && problem == nil)
+            }
+            .controlSize(.large).padding(.top, 8)
+        }
+        .padding(24).frame(width: 440)
+        .task { do { count = try await model.preview(proposal) } catch { problem = error.localizedDescription } }
+    }
+}
+
+/// Something that deletes one person’s calls, waiting for a yes.
+struct CustomChange: Identifiable { let person: Person, calls: CallFilter; var id: UUID { person.id } }
+
+private struct ConfirmChange: ViewModifier {
+    @Environment(Model.self) private var model
+    @Binding var change: CustomChange?
+    private var title: String {
+        guard let c = change else { return "" }
+        let what = c.calls == .missed ? "missed calls" : c.calls.keepsAttempts ? "answered calls" : "all calls"
+        let name = model.displayName(c.person)
+        return "Delete \(what) with “\(directionless(model.discreet ? veiled(name) : name))”?"
+    }
+    func body(content: Content) -> some View {
+        content.confirmationDialog(title, isPresented: Binding(get: { change != nil }, set: { if !$0 { change = nil } }), presenting: change) { c in
+            Button("Delete Calls", role: .destructive) { model.set(c.person, calls: c.calls, cleaning: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { c in
+            Text((c.calls.keepsAttempts ? "This deletes the last call where you talked and everything before it. " : "")
+                 + "Calls already in the list are removed from all your devices. You can’t undo this."
+                 + (model.autoEnabled ? " New calls are deleted automatically." : ""))
+        }
+    }
+}
+extension View {
+    func confirms(_ change: Binding<CustomChange?>) -> some View { modifier(ConfirmChange(change: change)) }
 }
 
 /// Explains each optional feature in place, with the choice right beside it. A row leaves once the person decides.
@@ -164,7 +273,7 @@ struct StatusRow: View {
     var body: some View {
         switch model.state {
         case .off: EmptyView()
-        case .nobody: Label("Add someone to get started.", systemImage: "person.badge.plus").foregroundStyle(.secondary)
+        case .nobody: Label("Every call is kept. Choose a setting below.", systemImage: "info.circle").foregroundStyle(.secondary)
         case .needsAccess: Label("Accessibility access is off.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         case .watching:
             HStack {
@@ -189,8 +298,8 @@ struct TimingInfo: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("When Calls Disappear").font(.headline)
-            Text("**Calls that ring on this Mac** are usually deleted within seconds.")
-            Text("**Calls made on your iPhone** are deleted once iCloud brings them to this Mac. That can take an hour or so.")
+            Text("**When to Delete** sets how long calls stay for everyone. People in Custom have their own time.")
+            Text("**Calls made on your iPhone** can be deleted once iCloud brings them to this Mac. That can take an hour or so.")
             Text("**Calls in other apps**, such as WhatsApp, don’t reach this Mac, so Call Cleaner can’t delete them.")
             if let d = model.listChanged { Divider(); LabeledContent("Call list last changed", value: d.formatted(.relative(presentation: .named))).foregroundStyle(.secondary) }
         }
@@ -233,11 +342,11 @@ struct LockedView: View {
 }
 
 struct CallFilterOptions: View {
+    let current: CallFilter?
     var body: some View {
-        Text("All Calls").tag(CallFilter.all)
-        Text("Keep Missed Calls").tag(CallFilter.exceptMissed)
-        Text("Keep Missed Calls for a Day").tag(CallFilter.exceptMissedDay)
-        Text("Missed Calls Only").tag(CallFilter.missed)
+        ForEach(CallFilter.offered, id: \.self) { Text($0.title).tag($0) }
+        // No longer offered, but still respected for people who chose it earlier.
+        if current == .missed { Text(CallFilter.missed.title).tag(CallFilter.missed) }
     }
 }
 struct DelayOptions: View {
@@ -251,7 +360,7 @@ struct DelayOptions: View {
 struct PersonRow: View {
     @Environment(Model.self) private var model
     let person: Person
-    let delete: () -> Void
+    let confirm: (CustomChange) -> Void
 
     private var subtitle: String {
         if model.discreet { return "Name hidden" }
@@ -259,24 +368,18 @@ struct PersonRow: View {
         if model.displayName(person) == first { return "Not in Contacts" }
         return person.numbers.count > 1 ? "\(isolated(first)) and \(person.numbers.count - 1) more" : isolated(first)
     }
-    /// Only mentions choices that differ from the defaults.
-    private var choices: String? {
-        var s: [String] = []
-        if person.calls == .missed { s.append("Missed calls only") }
-        if person.calls == .exceptMissed { s.append("Keeps missed calls") }
-        if person.calls == .exceptMissedDay { s.append("Keeps missed calls for a day") }
-        if person.delay != .none { s.append(person.delay == .hour ? "After 1 hour" : "After 1 day") }
-        return s.isEmpty ? nil : s.joined(separator: " · ")
+    private func choose(_ calls: CallFilter) {
+        if calls.deletesMore(than: person.calls) { confirm(CustomChange(person: person, calls: calls)) } else { model.set(person, calls: calls) }
     }
     @ViewBuilder private var options: some View {
-        Picker("Delete", selection: Binding(get: { person.calls }, set: { model.set(person.id, calls: $0) })) {
-            CallFilterOptions()
-        }.pickerStyle(.inline)
-        Picker("When", selection: Binding(get: { person.delay }, set: { model.set(person.id, delay: $0) })) {
-            DelayOptions()
-        }.pickerStyle(.inline)
+        Picker("Calls", selection: Binding(get: { person.calls }, set: choose)) { CallFilterOptions(current: person.calls) }.pickerStyle(.inline)
+        if person.calls != .none {
+            Picker("When to Delete", selection: Binding(get: { person.delay }, set: { model.set(person.id, delay: $0) })) { DelayOptions() }.pickerStyle(.inline)
+            Divider()
+            Button("Delete Calls Now…") { confirm(CustomChange(person: person, calls: person.calls)) }
+        }
         Divider()
-        Button("Remove from List") { model.remove(person.id) }
+        Button("Remove from Custom") { model.remove(person.id) }
     }
     var body: some View {
         let real = model.displayName(person)
@@ -286,28 +389,19 @@ struct PersonRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).lineLimit(1)
                 Text(model.results[person.id] ?? subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                if let choices { Text(choices).font(.subheadline).foregroundStyle(.secondary) }
+                if person.calls != .none, person.delay != .none { Text(person.delay == .hour ? "After 1 hour" : "After 1 day").font(.subheadline).foregroundStyle(.secondary) }
                 if model.sharesName(person) {
                     Label("Someone else in Contacts has the same name, so these calls are skipped.", systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline).foregroundStyle(.orange)
                 }
             }
             Spacer()
-            if model.working.contains(person.id) {
-                ProgressView().controlSize(.small).accessibilityLabel("Deleting calls")
-            } else {
-                Button("Delete Calls…", action: delete)
-            }
-            Menu("Options", systemImage: "ellipsis.circle") { options }
-                .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Choose which calls to delete and when")
-                .accessibilityLabel("Options for \(name)")
+            if model.working.contains(person.id) { ProgressView().controlSize(.small).accessibilityLabel("Deleting calls") }
+            Menu { options } label: { Text(person.calls.title) }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Setting for \(name)").accessibilityValue(Text(person.calls.title))
         }
-        .contextMenu {
-            Button("Delete Calls…", action: delete)
-            Divider()
-            options
-        }
+        .contextMenu { options }
     }
 }
 
@@ -336,7 +430,8 @@ struct AddPersonView: View {
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var recent: [String] = []
+    @State private var recent: [Caller] = []
+    @State private var change: CustomChange?
     @FocusState private var searching: Bool
 
     private var typedNumber: String? {
@@ -354,18 +449,16 @@ struct AddPersonView: View {
         NavigationStack {
             List {
                 if let n = typedNumber, model.index.owners(ofNumber: n).isEmpty {
-                    Section { row(title: isolated(n), subtitle: "Add this number", added: false) { model.add(number: n) } }
+                    Section { row(Person(name: Match.clean(n), numbers: [Match.clean(n)]), subtitle: "Not in Contacts") }
                 }
                 if query.isEmpty, !recent.isEmpty {
-                    Section("Recent Unsaved Numbers") {
-                        ForEach(recent, id: \.self) { n in
-                            row(title: isolated(n), subtitle: nil, added: model.people.contains { $0.numbers.contains { PhoneNumber.same($0, n) } }) { model.add(number: n) }
-                        }
+                    Section("Recent Callers") {
+                        ForEach(recent) { c in if let p = c.person { row(p, subtitle: c.calls == 1 ? "1 call" : "\(c.calls) calls") } }
                     }
                 }
                 Section("Contacts") {
                     ForEach(contacts) { e in
-                        row(title: e.name, subtitle: e.numbers.map(isolated).joined(separator: ", "), added: model.isAdded(e)) { model.add(e) }
+                        row(Person(name: e.name, numbers: e.numbers, contactID: e.id), subtitle: e.numbers.map(isolated).joined(separator: ", "))
                     }
                     if contacts.isEmpty {
                         Text(!model.contactsAllowed ? "Allow Contacts access to choose from your contacts, or type a phone number."
@@ -379,22 +472,31 @@ struct AddPersonView: View {
                     .textFieldStyle(.roundedBorder).controlSize(.large).focused($searching)
                     .padding(.horizontal, 16).padding(.vertical, 8)
             }
-            .navigationTitle("Add People")
+            .navigationTitle("Add to Custom")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .frame(width: 420, height: 480)
+        .frame(width: 440, height: 480)
         .onAppear { searching = true }
-        .task { recent = await model.recentNumbers() }
+        .task { recent = await model.recentCallers() }
+        .confirms($change)
     }
-    private func row(title: String, subtitle: String?, added: Bool, add: @escaping () -> Void) -> some View {
-        HStack {
+    private func row(_ p: Person, subtitle: String) -> some View {
+        let name = PhoneNumber.looksLikeNumber(p.name) ? isolated(p.name) : p.name
+        return HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                Text(name).lineLimit(1)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            if added { Label("Added", systemImage: "checkmark").foregroundStyle(.secondary) }
-            else { Button("Add", action: add).accessibilityLabel("Add \(title)") }
+            if let saved = model.custom(for: p) { Label(saved.calls.title, systemImage: "checkmark").foregroundStyle(.secondary) }
+            else {
+                Menu("Add") {
+                    ForEach(CallFilter.offered, id: \.self) { c in
+                        Button(c.title) { if c == .none { model.set(p, calls: c) } else { change = CustomChange(person: p, calls: c) } }
+                    }
+                }
+                .fixedSize().accessibilityLabel("Add \(name)")
+            }
         }
         .padding(.vertical, 2)
     }
@@ -486,19 +588,20 @@ struct AccessLostView: View {
 struct OnboardingView: View {
     @Environment(Model.self) private var model
     @State private var step: Int
+    @State private var choice: CallFilter?   // nothing is preselected, because this decides what gets deleted
 
     init() {
         let d = Model.shared.demo ?? ""
-        _step = State(initialValue: d == "step-access" ? 1 : d == "step-contacts" ? 2 : 0)
+        _step = State(initialValue: d == "step-access" ? 1 : d == "step-contacts" ? 2 : d == "step-choice" ? 3 : 0)
     }
     var body: some View {
         switch step {
         case 0:
-            SetupPage(symbol: nil, title: "Welcome to Call Cleaner", message: "Choose people whose calls you don’t want to keep. Call Cleaner removes them from the call list on your Mac and iPhone.") {
+            SetupPage(symbol: nil, title: "Welcome to Call Cleaner", message: "Know who to call next. Call Cleaner keeps the call list on your Mac and iPhone clean.") {
                 VStack(alignment: .leading, spacing: 16) {
-                    feature("person.crop.circle.badge.checkmark", "Matched by phone number", "Renaming a contact doesn’t break anything.")
-                    feature("clock.arrow.circlepath", "Automatic", "Calls disappear as soon as they reach this Mac.")
-                    feature("slider.horizontal.3", "Your rules", "Delete all calls or keep missed ones, right away or later.")
+                    feature("phone.arrow.down.left", "See who’s waiting", "Missed calls can stay until you talk.")
+                    feature("sparkles", "The rest clears itself", "Calls you’re done with are deleted for you.")
+                    feature("slider.horizontal.3", "One setting for everyone", "Give anyone their own setting when you need to.")
                     feature("lock", "Private", "Names, numbers, and calls never leave your Mac.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -511,22 +614,50 @@ struct OnboardingView: View {
                 if model.accessibility { next("Continue") }
                 else { Button("Open System Settings") { model.requestAccessibility() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
             }
-        default:
+        case 2:
             SetupPage(symbol: "person.crop.circle", title: "Allow Contacts", message: "Phone shows a name, not a number, for people you’ve saved. With Contacts, Call Cleaner knows exactly whose call it is.") {
-                Promise(text: "Contacts stay on this Mac. Without access, only numbers you haven’t saved can be cleaned.")
+                Promise(text: "Contacts stay on this Mac. Without access, only numbers you add yourself can be cleaned.")
                 if model.contactsAllowed { granted("Contacts access is on") }
                 else if model.contactsStatus == .notDetermined { Steps(steps: ["Click **Allow Access**.", "When macOS asks, click **Allow**."]) }
                 else { Steps(steps: ["Click **Open System Settings**.", "In the **Contacts** list, turn on **Call Cleaner**, then come back here."]) }
             } buttons: {
                 back(); Spacer()
-                if model.contactsAllowed { Button("Get Started") { model.onboarded = true }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
+                if model.contactsAllowed { next("Continue") }
                 else {
-                    Button("Not Now") { model.onboarded = true }
+                    Button("Not Now") { step += 1 }
                     Button(model.contactsStatus == .notDetermined ? "Allow Access" : "Open System Settings") { model.requestContacts() }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 }
             }
+        default:
+            SetupPage(symbol: "phone.badge.checkmark", title: "What Should Stay?", message: "Choose what stays in your call list. It applies to everyone in your contacts, and you can change it for anyone later.") {
+                VStack(spacing: 8) { ForEach(CallFilter.setup, id: \.self) { option($0) } }
+            } buttons: {
+                back(); Spacer()
+                Button("Continue") {
+                    guard let choice else { return }
+                    if choice == .none { model.finishSetup() } else { model.choose(choice, for: .contacts) }
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(choice == nil)
+            }
         }
+    }
+    private func option(_ c: CallFilter) -> some View {
+        let on = choice == c
+        return Button { choice = c } label: {
+            HStack(spacing: 12) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.title).font(.headline)
+                    Text(c.setupText).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12).contentShape(.rect)
+            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: on ? 2 : 0) }
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func next(_ t: LocalizedStringKey) -> some View { Button(t) { step += 1 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
     private func back() -> some View { Button("Back") { step -= 1 } }
@@ -539,6 +670,18 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 2) { Text(title).font(.headline); Text(text).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension CallFilter {
+    static let setup: [CallFilter] = [.exceptMissed, .exceptMissedDay, .none, .all]
+    var setupText: LocalizedStringKey {
+        switch self {
+        case .exceptMissed: "See who you still need to talk to. Their calls are cleared a day after you talk."
+        case .exceptMissedDay: "The same, but old missed calls are cleared too."
+        case .none: "Nothing is deleted, except for people you choose."
+        case .all, .missed: "Missed calls are deleted too."
+        }
     }
 }
 
@@ -589,17 +732,6 @@ struct GeneralSettings: View {
     var body: some View {
         @Bindable var model = model
         Form {
-            Section {
-                Picker(selection: $model.newCalls) { CallFilterOptions() } label: {
-                    Text("Delete")
-                    if model.newCalls.keepsAttempts { Text("Calls stay until you talk.") }
-                }
-                Picker("When", selection: $model.newDelay) { DelayOptions() }
-            } header: {
-                Text("When You Add Someone")
-            } footer: {
-                Text("For people already on your list, use the options button (•••) next to their name.")
-            }
             Section { BackgroundOptions() }
             Section {
                 Toggle(isOn: $model.checksForUpdates) {

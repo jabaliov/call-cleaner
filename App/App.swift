@@ -6,7 +6,7 @@ import SwiftUI
 
     var body: some Scene {
         Window("Call Cleaner", id: "main") { RootView().environment(model) }
-            .defaultSize(width: 540, height: 600)
+            .defaultSize(width: 540, height: 710)
             .restorationBehavior(.disabled)
             .defaultLaunchBehavior(.presented)
             .commands { AppCommands(model: model) }
@@ -37,7 +37,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .appInfo) { Button("About Call Cleaner") { About.show() } }
         CommandMenu("Cleanup") {
             Toggle("Automatic Cleanup", isOn: $model.autoEnabled)
-            Button("Clean Now") { model.cleanNowFromMenu() }.keyboardShortcut("k").disabled(model.people.isEmpty || !model.accessibility)
+            Button("Clean Now") { model.cleanNowFromMenu() }.keyboardShortcut("k").disabled(!model.hasRules || !model.accessibility)
         }
         CommandGroup(replacing: .help) {
             Button("Call Cleaner Help") { openWindow(id: "help") }.keyboardShortcut("?")
@@ -76,7 +76,7 @@ struct MenuContent: View {
             if let d = model.lastCleaned { Text("Last cleaned \(d.formatted(.relative(presentation: .named)))") }
         }
         Toggle("Automatic Cleanup", isOn: $model.autoEnabled)
-        Button(model.cleaningAll ? "Cleaning…" : "Clean Now") { model.cleanNowFromMenu() }.disabled(model.people.isEmpty || !model.accessibility)
+        Button(model.cleaningAll ? "Cleaning…" : "Clean Now") { model.cleanNowFromMenu() }.disabled(!model.hasRules || !model.accessibility)
         Divider()
         Button("Open Call Cleaner") { model.showWindow() }
         Button("Settings…") { NSApp.setActivationPolicy(.regular); NSApp.activate(); openSettings() }.keyboardShortcut(",")

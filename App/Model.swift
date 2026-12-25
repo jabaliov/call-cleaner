@@ -27,8 +27,14 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     static let shared = Model()
 
     // Saved
-    private(set) var people: [Person] = []
-    private(set) var kept: [Person] = []
+    /// People and numbers with a setting of their own.
+    private(set) var custom: [Person] = []
+    /// Nothing is deleted for a group until the person chooses.
+    private(set) var contacts = GroupSetting()
+    private(set) var unsaved = GroupSetting()
+    var delay = Delay.day { didSet { store("everyoneDelay", delay.rawValue) } }
+    /// People from an earlier version who may simply follow the setting for everyone now.
+    private(set) var cameFromOldList = false
     var autoEnabled = false { didSet { store("auto", autoEnabled); retryAfter = .distantPast; updateState(); if autoEnabled { Task { await scan() } } } }
     var onboarded = false { didSet { store("onboarded2", onboarded) } }
     var runInBackground = true { didSet { store("background", runInBackground) } }
@@ -36,9 +42,6 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     var schedule = Schedule() { didSet { if let d = try? JSONEncoder().encode(schedule) { store("schedule", d) }; updateState() } }
     var discreet = false { didSet { store("discreet", discreet) } }
     var checksForUpdates = true { didSet { store("checkUpdates", checksForUpdates) } }
-    /// What someone gets when they are added. Changing it leaves people already on the list alone.
-    var newCalls = CallFilter.all { didSet { store("newCalls", newCalls.rawValue) } }
-    var newDelay = Delay.none { didSet { store("newDelay", newDelay.rawValue) } }
     private(set) var requiresUnlock = false
     private(set) var decided: Set<String> = []
     var settingsTab = "general"   // not saved
@@ -49,11 +52,13 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     private(set) var accessibility = false
     private(set) var contactsStatus = CNContactStore.authorizationStatus(for: .contacts)
     private(set) var index = ContactIndex()
+    private var contactsLoaded = false
     private(set) var state = CleanupState.off
     private(set) var working: Set<UUID> = []
     private(set) var cleaningAll = false
     private(set) var results: [UUID: String] = [:]
-    private var newestRows: [String] = []   // never saved
+    /// A stronger setting that waits for a yes.
+    var proposal: Proposal?
     private(set) var loginStatus = SMAppService.mainApp.status
     var alert: String?
     var openWindow: (() -> Void)?
@@ -80,14 +85,21 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         lock = AppLock(locked: demo == nil ? UserDefaults.standard.bool(forKey: "lock") : demo == "locked")
         if let demo { loadDemo(demo); return }
         let d = UserDefaults.standard
-        if let data = d.data(forKey: "people"), let p = try? JSONDecoder().decode([Person].self, from: data) { people = p }
-        if let data = d.data(forKey: "kept"), let p = try? JSONDecoder().decode([Person].self, from: data) { kept = p }
-        if let data = d.data(forKey: "schedule"), let s = try? JSONDecoder().decode(Schedule.self, from: data) { schedule = s }
+        func saved<T: Decodable>(_ key: String) -> T? { d.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+        if let c: [Person] = saved("custom") { custom = c; cameFromOldList = d.bool(forKey: "cameFromOldList") }
+        else {
+            // Before version 4 there were two lists. They stay in the settings file, so nothing is lost.
+            custom = (saved("people") ?? []) + (saved("kept") ?? []).map { (p: Person) in var p = p; p.calls = .none; return p }
+            cameFromOldList = !custom.isEmpty
+            store("cameFromOldList", cameFromOldList); saveCustom()
+        }
+        contacts = saved("contacts") ?? GroupSetting()
+        unsaved = saved("unsaved") ?? GroupSetting()
+        delay = d.object(forKey: "everyoneDelay").flatMap { $0 as? Int }.flatMap(Delay.init) ?? .day
+        schedule = saved("schedule") ?? Schedule()
         requiresUnlock = lock.locked
         discreet = d.bool(forKey: "discreet")
         checksForUpdates = d.object(forKey: "checkUpdates") as? Bool ?? true
-        newCalls = d.string(forKey: "newCalls").flatMap(CallFilter.init) ?? .all
-        newDelay = Delay(rawValue: d.integer(forKey: "newDelay")) ?? .none
         autoEnabled = d.bool(forKey: "auto")
         onboarded = d.bool(forKey: "onboarded2")
         runInBackground = d.object(forKey: "background") as? Bool ?? true
@@ -113,11 +125,8 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     }
 
     private func store(_ key: String, _ value: Any) { defaults?.set(value, forKey: key) }
-    private func savePeople() {
-        if let d = try? JSONEncoder().encode(people) { store("people", d) }
-        if let d = try? JSONEncoder().encode(kept) { store("kept", d) }
-        updateState()
-    }
+    private func save(_ key: String, _ value: some Encodable) { if let d = try? JSONEncoder().encode(value) { store(key, d) } }
+    private func saveCustom() { save("custom", custom); updateState() }
 
     // MARK: Watching
 
@@ -144,14 +153,13 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     /// Runs beside the interface. Nothing in the window is disabled while it works.
     private func scan() async {
         guard demo == nil, autoEnabled, onboarded, accessibility, !scanning, Date() >= retryAfter else { return }
-        guard schedule.allows(.now), !rules.isEmpty else { return }
-        let rules = rules
+        let book = self.book
+        guard schedule.allows(.now), !book.isEmpty else { return }
         scanning = true
         defer { scanning = false }
         do {
-            let r = try await engine.background { try $0.scan(rules) }
+            let r = try await engine.background { try $0.scan(book) }
             if r.deleted > 0 { cleaned() }
-            if r.rows != newestRows { newestRows = r.rows }
             if r.listChanged || r.deleted > 0 { listChanged = .now }
             setState(.watching)
         } catch {
@@ -161,15 +169,23 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
             if autoEnabled { setState(e == .noAccess ? .needsAccess : .waiting(error.localizedDescription)) }
         }
     }
-    private var rules: [Rule] { people.map { index.rule(for: $0).rule }.filter { !$0.names.isEmpty || !$0.numbers.isEmpty } }
+    private func book(contacts: GroupSetting, unsaved: GroupSetting) -> RuleBook {
+        // Without Contacts, nobody can tell a saved number from an unsaved one, so the settings for everyone wait.
+        let ready = contactsAllowed && contactsLoaded
+        return RuleBook(custom: custom.map { index.rule(for: $0).rule }.filter { !$0.names.isEmpty || !$0.numbers.isEmpty },
+                        index: index, contacts: ready ? contacts : GroupSetting(), unsaved: ready ? unsaved : GroupSetting(), delay: delay)
+    }
+    private var book: RuleBook { book(contacts: contacts, unsaved: unsaved) }
+    /// Someone's calls may be deleted, now or later.
+    var hasRules: Bool { contacts.calls != .none || unsaved.calls != .none || custom.contains { $0.calls != .none } }
 
-    /// Deletes everyone's calls from the whole list, whatever the delay or schedule.
+    /// Goes through the whole list now, whatever the schedule. Calls that are still too new stay.
     func cleanNow() async throws -> Int {
         guard demo == nil else { return 0 }
         guard accessibility else { throw EngineError.noAccess }
-        let rules = rules
-        guard !rules.isEmpty else { return 0 }
-        let n = try await engine.request { try $0.deleteAll(rules) }
+        let book = self.book
+        guard !book.isEmpty else { return 0 }
+        let n = try await engine.request { try $0.clean(book, ignoringDelay: false) }
         if n > 0 { cleaned() }
         return n
     }
@@ -184,7 +200,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     var statusText: String {
         switch state {
         case .off: "Automatic Cleanup is off."
-        case .nobody: "Nobody is on the list yet."
+        case .nobody: "Every call is kept."
         case .needsAccess: "Accessibility access is off."
         case .paused: "Paused until the scheduled hours."
         case .watching: "Watching for new calls."
@@ -218,7 +234,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         guard demo == nil else { requiresUnlock = on; decide(.lock); return }
         Task {
             // Both directions need the owner, so nobody else can lock you out or let themselves in.
-            guard await lock.authenticate(on ? "lock your list of people" : "stop locking your list of people") else { return }
+            guard await lock.authenticate(on ? "lock your settings and names" : "stop locking your settings and names") else { return }
             requiresUnlock = on; store("lock", on); decide(.lock)
         }
     }
@@ -227,92 +243,94 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     private func setState(_ s: CleanupState) { if autoEnabled, state != s { state = s } }
     private func updateState() {
         if !autoEnabled { state = .off }
-        else if people.isEmpty { state = .nobody }
+        else if !hasRules { state = .nobody }
         else if !accessibility { state = .needsAccess }
         else if !schedule.allows(.now) { state = .paused }
         else if [.off, .nobody, .needsAccess, .paused].contains(state) { state = .watching }
     }
     private func cleaned() { lastCleaned = .now; store("lastCleaned", Date.now) }
 
-    // MARK: People
+    // MARK: Custom
 
     func sharesName(_ p: Person) -> Bool { index.rule(for: p).sharedName }
     func displayName(_ p: Person) -> String {
         p.numbers.lazy.compactMap { self.index.owners(ofNumber: $0).first?.name }.first ?? p.name
     }
-    func isAdded(_ e: ContactEntry) -> Bool {
-        people.contains { p in p.contactID == e.id || p.numbers.contains { n in e.numbers.contains { PhoneNumber.same($0, n) } } }
+    func custom(for p: Person) -> Person? { custom.first { $0.isSame(as: p) } }
+    /// Gives someone their own setting, or changes it. Deletes right away when that is what they chose.
+    func set(_ p: Person, calls: CallFilter, cleaning: Bool = false) {
+        if let i = custom.firstIndex(where: { $0.isSame(as: p) }) { custom[i].calls = calls; results[custom[i].id] = nil }
+        else { var n = p; n.calls = calls; custom.append(n) }
+        saveCustom()
+        if cleaning, let saved = custom(for: p) { deleteCalls(saved) }
     }
-    func add(_ e: ContactEntry) {
-        guard !isAdded(e) else { return }
-        put(Person(name: e.name, numbers: e.numbers, contactID: e.id), .delete); savePeople()
+    func set(_ id: UUID, delay: Delay) {
+        guard let i = custom.firstIndex(where: { $0.id == id }) else { return }
+        custom[i].delay = delay; saveCustom()
     }
-    func add(number raw: String) {
-        let n = Match.clean(raw)
-        if let e = index.owners(ofNumber: n).first { add(e); return }
-        guard !people.contains(where: { $0.numbers.contains { PhoneNumber.same($0, n) } }) else { return }
-        put(Person(name: n, numbers: [n]), .delete); savePeople()
-    }
-    func set(_ id: UUID, calls: CallFilter? = nil, delay: Delay? = nil) {
-        guard let i = people.firstIndex(where: { $0.id == id }) else { return }
-        if let calls { people[i].calls = calls }
-        if let delay { people[i].delay = delay }
-        savePeople()
-    }
-    func remove(_ id: UUID) { people.removeAll { $0.id == id }; results[id] = nil; savePeople() }
+    func remove(_ id: UUID) { custom.removeAll { $0.id == id }; results[id] = nil; saveCustom() }
 
     func deleteCalls(_ p: Person) {
-        guard !working.contains(p.id) else { return }
+        guard p.calls != .none, !working.contains(p.id) else { return }
         guard demo == nil else { results[p.id] = "Deleted 3 entries"; return }
-        let rule = index.rule(for: p).rule
+        let book = RuleBook(custom: [index.rule(for: p).rule])
         working.insert(p.id); results[p.id] = nil
         Task {
             defer { working.remove(p.id) }
             do {
-                let n = try await engine.request { try $0.deleteAll([rule]) }
+                let n = try await engine.request { try $0.clean(book, ignoringDelay: true) }
                 if n > 0 { cleaned() }
                 results[p.id] = n == 0 ? "No calls found" : n == 1 ? "Deleted 1 entry" : "Deleted \(n) entries"
             } catch { alert = error.localizedDescription }
         }
     }
-    func recentNumbers() async -> [String] {
-        if demo != nil { return ["+1 303 555 0142"] }
-        let found = (try? await engine.request { try $0.recentNumbers() }) ?? []
-        return found.filter { n in !people.contains { $0.numbers.contains { PhoneNumber.same($0, n) } } }
+    /// Who called lately. People the row can't identify are left out.
+    func recentCallers() async -> [Caller] {
+        let rows = demo != nil ? Self.demoRows : (try? await engine.request { try $0.newest() }) ?? []
+        return index.callers(in: rows).filter { $0.person != nil }
     }
 
-    // MARK: Reviewing callers
+    // MARK: Everyone
 
-    func decision(_ p: Person) -> Decision? {
-        people.contains { $0.isSame(as: p) } ? .delete : kept.contains { $0.isSame(as: p) } ? .keep : nil
-    }
-    /// New callers among the newest calls, for the hint in the main window.
-    var undecided: Int { index.callers(in: newestRows).count { $0.person.map { decision($0) == nil } ?? false } }
+    enum Group: String, Identifiable { case contacts, unsaved; var id: Self { self } }
+    struct Proposal: Identifiable { let group: Group, calls: CallFilter; var id: String { group.rawValue + calls.rawValue } }
 
-    /// Everyone is on one list at most. Moving someone who is already on the right list keeps their options.
-    private func put(_ p: Person, _ d: Decision) {
-        switch d {
-        case .delete:
-            kept.removeAll { $0.isSame(as: p) }
-            if !people.contains(where: { $0.isSame(as: p) }) { var n = p; n.calls = newCalls; n.delay = newDelay; people.append(n) }
-        case .keep:
-            for gone in people where gone.isSame(as: p) { results[gone.id] = nil }
-            people.removeAll { $0.isSame(as: p) }
-            if !kept.contains(where: { $0.isSame(as: p) }) { kept.append(p) }
-        }
+    func setting(_ g: Group) -> GroupSetting { g == .contacts ? contacts : unsaved }
+    /// Keeping more takes effect at once. Deleting more asks what to do with the calls already in the list.
+    func choose(_ calls: CallFilter, for g: Group) {
+        guard calls != setting(g).calls else { return }
+        if calls.deletesMore(than: setting(g).calls) { proposal = Proposal(group: g, calls: calls) }
+        else { save(GroupSetting(calls: calls, since: calls == .none ? nil : setting(g).since), for: g) }
     }
-    func callers() async throws -> [Caller] {
-        if demo != nil { return index.callers(in: Self.demoRows) }
+    /// Phone shows only the day of older calls, so "new" starts with tomorrow's.
+    func accept(_ p: Proposal, includingOld: Bool) {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now))
+        save(GroupSetting(calls: p.calls, since: includingOld ? nil : tomorrow ?? .now.addingTimeInterval(86400)), for: p.group)
+        proposal = nil
+        if !onboarded { finishSetup() }
+    }
+    func finishSetup() { onboarded = true; autoEnabled = true }
+    private func save(_ s: GroupSetting, for g: Group) {
+        if g == .contacts { contacts = s } else { unsaved = s }
+        save(g.rawValue, s)
+        updateState()
+        if s.calls != .none { Task { await scan() } }
+    }
+    /// How many calls in the list the setting would delete now. Changes nothing.
+    func preview(_ p: Proposal) async throws -> Preview {
+        if demo != nil { try? await Task.sleep(for: .milliseconds(300)); return Preview(calls: 86, people: 31) }
         guard accessibility else { throw EngineError.noAccess }
-        return index.callers(in: try await engine.request { try $0.readAll() })
+        guard contactsAllowed, contactsLoaded else { return Preview(calls: 0, people: 0) }
+        let s = GroupSetting(calls: p.calls)
+        let all = book(contacts: p.group == .contacts ? s : GroupSetting(), unsaved: p.group == .unsaved ? s : GroupSetting())
+        // People with their own setting aren't part of this count.
+        return try await engine.request { try $0.preview(all) }
     }
-    /// Saves the choices, then deletes the calls of those newly marked for deletion.
-    func apply(_ choices: [(Person, Decision)]) {
-        let fresh = choices.filter { $0.1 == .delete && decision($0.0) != .delete }.map(\.0)
-        for (p, d) in choices { put(p, d) }
-        savePeople()
-        for p in fresh { if let saved = people.first(where: { $0.isSame(as: p) }) { deleteCalls(saved) } }
-    }
+
+    /// Contacts whose own setting is the one everyone has now.
+    var sameAsEveryone: [Person] { contacts.calls == .none ? [] : custom.filter { $0.contactID != nil && $0.calls == contacts.calls } }
+    func followEveryone() { let ids = Set(sameAsEveryone.map(\.id)); custom.removeAll { ids.contains($0.id) }; saveCustom(); keepSeparate() }
+    func keepSeparate() { cameFromOldList = false; store("cameFromOldList", false) }
 
     // MARK: Contacts
 
@@ -325,19 +343,20 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         Task {
             let entries = await Task.detached(priority: .userInitiated) { Self.fetchContacts() }.value
             index = ContactIndex(entries)
+            contactsLoaded = !entries.isEmpty
             linkNumbers()
         }
     }
     /// Gives entries saved by name alone their phone numbers, if exactly one contact has that name.
     private func linkNumbers() {
         var changed = false
-        for i in people.indices where people[i].numbers.isEmpty {
-            let owners = index.owners(ofName: people[i].name)
+        for i in custom.indices where custom[i].numbers.isEmpty {
+            let owners = index.owners(ofName: custom[i].name)
             if owners.count == 1, let e = index.entry(owners.first!), !e.numbers.isEmpty {
-                people[i].numbers = e.numbers; people[i].contactID = e.id; changed = true
+                custom[i].numbers = e.numbers; custom[i].contactID = e.id; changed = true
             }
         }
-        if changed { savePeople() }
+        if changed { saveCustom() }
     }
     nonisolated private static func fetchContacts() -> [ContactEntry] {
         let full = CNContactFormatter.descriptorForRequiredKeys(for: .fullName)
@@ -395,7 +414,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     // MARK: Demo (sample data, never touches Phone, Contacts, or saved settings)
 
     private static let demoRows = ["Missed call, +1 303 555 0142, 9:41 AM", "Robin Clarke, mobile, 9:12 AM", "Alex Morgan, mobile, 8:30 AM", "Sam Rivera, 3 calls, mobile, yesterday",
-        "+1 303 555 0142, yesterday", "Missed call, +1 202 555 0171, yesterday", "Robin Clarke, mobile, yesterday", "Priya Nair, mobile, yesterday", "+44 20 7946 0052, yesterday"]
+        "+1 303 555 0142, yesterday", "Missed call, +1 202 555 0171, yesterday", "Priya Nair, mobile, yesterday", "+44 20 7946 0052, yesterday"]
     private func loadDemo(_ d: String) {
         index = ContactIndex([
             ContactEntry(id: "1", name: "Alex Morgan", aliases: [], numbers: ["+1 202 555 0114"]),
@@ -409,10 +428,14 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         requiresUnlock = d == "locked"
         if d != "choices" && d != "new" { decided = Set(Choice.allCases.map(\.rawValue)) }
         discreet = d == "discreet"
-        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "review"].contains(d) {
-            kept = [Person(name: "Robin Clarke", numbers: ["+44 20 7946 0036"], contactID: "4")]; newestRows = Self.demoRows
-            people = index.entries.prefix(3).map { Person(name: $0.name, numbers: $0.numbers, contactID: $0.id) } + [Person(name: "+1 303 555 0199", numbers: ["+1 303 555 0199"])]
-            people[1].calls = .exceptMissedDay; people[2].delay = .hour
+        if d == "count" { proposal = Proposal(group: .contacts, calls: .exceptMissed) }
+        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "add", "moved", "confirm"].contains(d) {
+            contacts.calls = .exceptMissed
+            let e = index.entries
+            func person(_ i: Int, _ calls: CallFilter) -> Person { Person(name: e[i].name, numbers: e[i].numbers, contactID: e[i].id, calls: calls) }
+            custom = d == "moved" ? [person(0, .exceptMissed), person(2, .exceptMissed), person(4, .exceptMissed), person(3, .none)]
+                : [person(3, .none), person(1, .exceptMissedDay), Person(name: "+1 303 555 0199", numbers: ["+1 303 555 0199"], calls: .all)]
+            cameFromOldList = d == "moved"
             autoEnabled = true; state = .watching; lastCleaned = .now.addingTimeInterval(-120); listChanged = lastCleaned
         }
     }

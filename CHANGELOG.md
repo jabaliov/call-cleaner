@@ -2,11 +2,18 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
-## 3.2.0
+## 4.0.0
 
-- Review Calls: go through your callers and choose Keep or Delete. Each choice is remembered
-- Keep Missed Calls: keeps a record of missed calls and calls you made, and clears it once you talk. It can also clear after a day
-- Choose what new people start with in General settings
+- One setting for everyone in your contacts, and a separate one for numbers that aren't saved
+- Custom: give a person or number their own setting. It always wins over the one for everyone
+- Keep Missed Calls: missed calls, and calls you made that nobody answered, stay until you talk. Then they're cleared. They can also clear after a day
+- Setup asks one question: what should stay? Nothing is deleted until you answer
+- Before a setting for everyone first deletes anything, you see how many calls match and can choose Only New Calls
+- Calls stay for a day before the settings for everyone delete them. You can change this
+- To tell whether a call you made was answered, the app now selects it in Phone and reads its details. This never dials
+- Clean Now follows your delay. Delete Calls Now for one person still deletes right away
+
+Updating from 3.1? Your people keep their settings under Custom, and the setting for everyone starts with Keep All Calls. Missed Calls Only is no longer offered, but still works for people who have it.
 
 ## 3.1.0
 

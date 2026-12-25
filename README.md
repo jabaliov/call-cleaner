@@ -4,7 +4,8 @@
 
 # Call Cleaner
 
-**Choose people. Their calls disappear from your Mac and iPhone call list.**
+**Know who to call next.**<br>
+Call Cleaner keeps the call list on your Mac and iPhone clean. Once you talk, those calls are cleared. What's left is who you still need to talk to.
 
 [![Build](https://github.com/jabaliov/call-cleaner/actions/workflows/ci.yml/badge.svg)](https://github.com/jabaliov/call-cleaner/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/jabaliov/call-cleaner/actions/workflows/codeql.yml/badge.svg)](https://github.com/jabaliov/call-cleaner/actions/workflows/codeql.yml)
@@ -14,26 +15,38 @@
 
 [**Download**](https://github.com/jabaliov/call-cleaner/releases/latest/download/CallCleaner.zip) · [Install](#install) · [How it works](#how-it-works) · [Limits](#what-it-cant-do) · [Privacy](PRIVACY.md)
 
-<img src="docs/images/hero.png" width="860" alt="Call Cleaner showing a list of sample people with Automatic Cleanup turned on">
+<img src="docs/images/hero.png" width="860" alt="Call Cleaner with one setting for everyone in Contacts and a short Custom list of sample people">
 
 </div>
 
 ## What it does
 
-The Phone app keeps every call, and it has no way to skip certain people. Call Cleaner is a small, free Mac app that fills that gap.
+A call list fills up with calls you're already done with, and the ones that still matter get lost. Call Cleaner is a small, free Mac app that clears the first kind for you, so a quick look tells you who to call back.
 
-- **Automatic Cleanup.** Pick someone once. Their calls are deleted as soon as they reach your Mac.
-- **Delete on demand.** Remove every call with one person from the whole list.
-- **Matched by phone number.** Rename a contact and it keeps working. If two contacts share a name, it skips the calls it can't be sure about.
-- **Your rules.** All calls, only missed ones, or keep missed ones until you talk. Right away, after an hour, or after a day. Only during the hours you choose.
+- **One setting for everyone.** Choose once what stays for all your contacts. New contacts follow it too.
+- **Keep Missed Calls.** Missed calls, and calls you made that nobody answered, stay until you talk. Then they're cleared, whoever called.
+- **Custom.** Give anyone their own setting: keep every call with a client, or delete every call from a number you don't need to see.
+- **You decide first.** Nothing is deleted until you choose. Before the first cleanup you see how many calls match, and you can start with new calls only.
+- **Careful by design.** Calls stay for a day before they're cleared, unless you choose otherwise. When it isn't certain who a call was with, it stays.
 - **Discreet.** Lock the window with Touch ID, hide names, and use a plain menu bar icon.
 - **Works with Shortcuts and Siri.** Clean Now, Set Automatic Cleanup, and Get Cleanup Status.
 
+### What stays?
+
+| Setting | What it does |
+|---|---|
+| **Keep Missed Calls** | Shows who you still need to talk to. Once you talk, that call and everything before it are cleared |
+| **Keep Missed Calls for a Day** | The same, but old missed calls are cleared too |
+| **Keep All Calls** | Nothing is deleted |
+| **Delete All Calls** | Missed calls are deleted too |
+
+Numbers that aren't in your contacts have their own setting. It starts with Keep All Calls.
+
 Deleted calls also disappear from your iPhone, because iCloud keeps the two lists the same.
 
-| Welcome | Discreet mode | Touch ID lock |
+| One question to start | Discreet mode | Touch ID lock |
 |:---:|:---:|:---:|
-| <img src="docs/images/welcome.png" width="270" alt="Welcome screen that explains what the app does"> | <img src="docs/images/discreet.png" width="270" alt="List with names and numbers hidden"> | <img src="docs/images/locked.png" width="270" alt="Locked window with an Unlock button"> |
+| <img src="docs/images/setup.png" width="270" alt="Setup screen that asks what should stay in the call list"> | <img src="docs/images/discreet.png" width="270" alt="List with names and numbers hidden"> | <img src="docs/images/locked.png" width="270" alt="Locked window with an Unlock button"> |
 
 <sub>All names and numbers in these pictures are made up.</sub>
 
@@ -60,7 +73,7 @@ You can [read the script](scripts/install.sh) first. It's short.
 
 ### First run
 
-The app walks you through two permissions:
+The app walks you through two permissions, then asks what should stay in your call list:
 
 | Permission | Why |
 |---|---|
@@ -69,25 +82,26 @@ The app walks you through two permissions:
 
 ## How it works
 
-macOS protects the call history database, and Call Cleaner doesn't try to get around that. It uses the Phone app the way you would: it finds the row and uses the row's own Delete action, in the background.
+macOS protects the call history database, and Call Cleaner doesn't try to get around that. It uses the Phone app the way you would: it finds the row and uses the row's own Delete action, in the background. Phone's list doesn't say whether a call you made was answered, so the app selects that call and reads its details. Selecting a call never dials.
 
 ```mermaid
 flowchart LR
-    B[Call reaches<br>your Mac] --> C{On your list?}
-    C -- Yes --> E[Deleted in Phone,<br>then iCloud updates<br>your iPhone]
-    C -- No --> D[Left alone]
+    B[Call reaches<br>your Mac] --> C{Does your<br>setting keep it?}
+    C -- No --> E[Deleted in Phone,<br>then iCloud updates<br>your iPhone]
+    C -- Yes --> D[Left alone]
 ```
 
 ## What it can't do
 
 | Call | What happens |
 |---|---|
-| Rings on your Mac | Deleted within seconds |
-| Made or answered away from your Mac | Deleted once iCloud brings it to your Mac. This can take an hour or so |
+| Rings on your Mac | Can be deleted within seconds, or later if you choose a delay |
+| Made or answered away from your Mac | Can be deleted once iCloud brings it to your Mac. This can take an hour or so |
 | WhatsApp, Snapchat, and similar apps | **Not deleted.** In testing, these calls stayed on the iPhone and never reached the Mac |
 
 - Your Mac must be on and awake. The app does nothing on an iPhone by itself.
 - Deleting is permanent. There is no undo.
+- A call answered by voicemail may count as answered.
 - Your phone company still has its own records.
 
 > [!TIP]

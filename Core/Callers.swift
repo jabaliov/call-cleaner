@@ -9,8 +9,6 @@ struct Caller: Identifiable, Hashable, Sendable {
     var id: String { title }
 }
 
-enum Decision: String, Sendable { case keep, delete }
-
 extension Person {
     /// The same contact, the same line, or, when neither has a number, the same name.
     func isSame(as other: Person) -> Bool {

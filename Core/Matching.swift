@@ -32,6 +32,11 @@ struct Rule: Sendable {
     let numbers: [String]
     var calls = CallFilter.all
     var delay = Delay.none
+    /// Set when the rule comes from the setting for everyone.
+    var group: String?
+    var since: Date?
+    /// Tells one person's calls from another's.
+    var key: String { group ?? id.uuidString }
 }
 
 enum PhoneNumber {

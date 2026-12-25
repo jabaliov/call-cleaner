@@ -17,7 +17,8 @@ enum EngineError: LocalizedError, Equatable {
     }
 }
 
-struct ScanResult: Sendable { var deleted = 0; var listChanged = false; var rows: [String] = [] }
+struct ScanResult: Sendable { var deleted = 0; var listChanged = false }
+struct Preview: Sendable, Equatable { let calls: Int, people: Int }
 struct PhoneCheck: Sendable { let rows: Int, deletable: Int, shapes: [String] }
 
 /// Deletes calls through the Phone app's own controls.
@@ -43,6 +44,8 @@ final class Engine: @unchecked Sendable {
     // MARK: Scheduling
 
     private var mustYield: Bool { lock.withLock { waiting > 0 } }
+    /// Scrolling and selecting would be in the way while the person is using Phone.
+    private var mustStepAside: Bool { mustYield || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.phoneID }
 
     func request<T: Sendable>(_ work: @escaping @Sendable (Engine) throws -> T) async throws -> T {
         lock.withLock { waiting += 1 }
@@ -144,7 +147,7 @@ final class Engine: @unchecked Sendable {
         }
     }
     private func scrollToTop(_ list: AXUIElement) {
-        for _ in 0..<80 {
+        for _ in 0..<320 {
             if kids(list).contains(where: { role($0) == "AXHeading" }) || perform(list, "AXScrollUpByPage") != .success { return }
             usleep(120_000)
         }
@@ -173,9 +176,9 @@ final class Engine: @unchecked Sendable {
         for _ in 0..<15 { usleep(150_000); if rows(list).filter({ $0.desc == row.desc }).count < count { return true } }
         return false
     }
-    private func delete(_ row: Row, _ rules: [Rule], _ app: AXUIElement, _ list: AXUIElement) throws {
+    private func delete(_ row: Row, _ book: RuleBook, _ app: AXUIElement, _ list: AXUIElement) throws {
         let now = desc(row.button)
-        guard now == row.desc, rules.contains(where: { $0.covers(now) }) else { throw EngineError.listChanged }
+        guard now == row.desc, book.rule(for: now)?.covers(now) == true else { throw EngineError.listChanged }
         let count = rows(list).filter { $0.desc == row.desc }.count
 
         // The row's own delete action needs no visible menu, so it works quietly in the background.
@@ -200,7 +203,7 @@ final class Engine: @unchecked Sendable {
     }
 
     /// Quick look at the newest calls. Gives way as soon as the person asks for something.
-    func scan(_ rules: [Rule]) throws -> ScanResult {
+    func scan(_ book: RuleBook) throws -> ScanResult {
         let (app, list) = try callList()
         var result = ScanResult()
         let shown = rows(list).map(\.desc), now = Date()
@@ -208,60 +211,50 @@ final class Engine: @unchecked Sendable {
         lastList = shown
         firstSeen = Dictionary(shown.map { ($0, firstSeen[$0] ?? now) }, uniquingKeysWith: { a, _ in a })
         while result.deleted < 30, !mustYield {
-            guard let r = rows(list).first(where: { r in rules.contains { $0.isDue(r.desc, firstSeen: firstSeen[r.desc] ?? now, now: now) } }) else { break }
-            try delete(r, rules, app, list)
+            guard let r = rows(list).first(where: { r in book.rule(for: r.desc)?.isDue(r.desc, firstSeen: firstSeen[r.desc] ?? now, now: now) == true }) else { break }
+            try delete(r, book, app, list)
             result.deleted += 1
         }
-        let keeping = rules.filter(\.calls.keepsAttempts)
-        if !keeping.isEmpty, !mustYield, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Self.phoneID {
-            // The older calls may be further down, so this scrolls. It waits while the person is using Phone.
-            let plan = AttemptPlan(shown, keeping, now: now) { firstSeen[$0] ?? now }
-            let unread = shown.contains { d in Match.outcome(d) == .outgoing && answered[d] == nil && keeping.contains { Match.row(d, matches: $0) } }
+        if book.needsWholeList, !mustStepAside {
+            // The older calls may be further down, so this scrolls.
+            let known = shown.map { d in answered[d].map { $0 ? Outcome.answered : .outgoing } ?? Match.outcome(d) }
+            let plan = CleanupPlan(shown, book, outcomes: known, now: now) { firstSeen[$0] ?? now }
+            let unread = shown.contains { answered[$0] == nil && needsDetails($0, book.rule(for: $0), ignoringDelay: false, now: now) }
             if ((!plan.isEmpty || unread) && shown != sweptList) || now.timeIntervalSince(lastSweep) > 3600 {
                 do {
-                    result.deleted += try sweep(keeping, app, list, background: true)
+                    result.deleted += try sweep(book, app, list, background: true, ignoringDelay: false)
                     sweptList = rows(list).map(\.desc); lastSweep = .now
                 } catch EngineError.yielded {}
             }
         }
         if result.deleted > 0 { lastList = rows(list).map(\.desc) }
-        result.rows = lastList
         return result
     }
-    /// Goes through the whole list. Ignores delays, because the person asked for it now.
-    func deleteAll(_ rules: [Rule]) throws -> Int {
+    /// Goes through the whole list because the person asked for it now.
+    func clean(_ book: RuleBook, ignoringDelay: Bool) throws -> Int {
         let (app, list) = try callList()
-        let keeping = rules.filter(\.calls.keepsAttempts), rules = rules.filter { !$0.calls.keepsAttempts }
-        var done = keeping.isEmpty ? 0 : try sweep(keeping, app, list, background: false)
-        if rules.isEmpty { return done }
-        scrollToTop(list)
-        defer { scrollToTop(list) }
-        for _ in 0..<300 {
-            while let r = rows(list).first(where: { r in rules.contains { $0.covers(r.desc) } }) {
-                try delete(r, rules, app, list)
-                done += 1
-                if done >= 1000 { return done }
-            }
-            if !pageDown(list) { break }
-        }
-        return done
+        return try sweep(book, app, list, background: false, ignoringDelay: ignoringDelay)
     }
-    /// Deletes settled calls of people whose unanswered calls are kept.
-    /// Reads the whole list first, because what happened later decides what an earlier call means.
-    private func sweep(_ rules: [Rule], _ app: AXUIElement, _ list: AXUIElement, background: Bool) throws -> Int {
+    /// Counts what a setting would delete. Changes nothing. Calls the person made may add to it, because only their details tell.
+    func preview(_ book: RuleBook) throws -> Preview {
+        let all = try readAll(), now = Date()
+        let plan = CleanupPlan(all, book, now: now) { firstSeen[$0] ?? now }, picked = (plan.first + plan.last).filter { book.rule(for: all[$0])?.group != nil }
+        return Preview(calls: picked.reduce(0) { $0 + Match.callCount(all[$1]) }, people: Set(picked.compactMap { book.rule(for: all[$0])?.key }).count)
+    }
+    private func sweep(_ book: RuleBook, _ app: AXUIElement, _ list: AXUIElement, background: Bool, ignoringDelay: Bool) throws -> Int {
         var outcomes: [Outcome] = []
-        let all = try read(list, background: background, rules: rules, outcomes: &outcomes), now = Date()
-        let plan = AttemptPlan(all, rules, outcomes: outcomes, ignoringDelay: !background, now: now) { firstSeen[$0] ?? now }
+        let all = try read(list, background: background, book: book, ignoringDelay: ignoringDelay, outcomes: &outcomes), now = Date()
+        let plan = CleanupPlan(all, book, outcomes: outcomes, ignoringDelay: ignoringDelay, now: now) { firstSeen[$0] ?? now }
         var done = 0
         for picked in [plan.first, plan.last] {
-            var targets = AttemptPlan.certain(picked, in: all, plan: plan)
+            var targets = plan.certain(picked, in: all)
             guard !targets.isEmpty else { continue }
             scrollToTop(list)
             defer { scrollToTop(list) }
             for _ in 0..<300 {
                 while let r = rows(list).first(where: { targets[$0.desc, default: 0] > 0 }) {
-                    if background, mustYield { throw EngineError.yielded }
-                    try delete(r, rules, app, list)
+                    if background, mustStepAside { throw EngineError.yielded }
+                    try delete(r, book, app, list)
                     targets[r.desc, default: 0] -= 1
                     done += 1
                 }
@@ -269,6 +262,11 @@ final class Engine: @unchecked Sendable {
             }
         }
         return done
+    }
+    /// The call list doesn't say whether someone answered a call the person made. Asks only when the answer matters now.
+    private func needsDetails(_ desc: String, _ rule: Rule?, ignoringDelay: Bool, now: Date) -> Bool {
+        guard let rule, rule.calls.keepsAttempts, Match.outcome(desc) == .outgoing, rule.isRecentEnough(desc, now: now) else { return false }
+        return ignoringDelay || (CallAge.atLeast(desc, now: now) ?? now.timeIntervalSince(firstSeen[desc] ?? now)) >= Double(rule.delay.rawValue)
     }
     /// Checks that this version of Phone still offers what Call Cleaner relies on. Changes nothing.
     func checkPhone() throws -> PhoneCheck {
@@ -281,7 +279,7 @@ final class Engine: @unchecked Sendable {
     func readAll() throws -> [String] {
         let (_, list) = try callList()
         var outcomes: [Outcome] = []
-        return try read(list, background: false, rules: [], outcomes: &outcomes)
+        return try read(list, background: false, book: RuleBook(custom: []), ignoringDelay: false, outcomes: &outcomes)
     }
     /// Reads the details of an outgoing call. Nil when they can't be trusted.
     private func wasAnswered(_ row: Row, _ list: AXUIElement) -> Bool? {
@@ -316,42 +314,44 @@ final class Engine: @unchecked Sendable {
         log("outgoing call: details unclear, kept")
         return nil
     }
-    private func read(_ list: AXUIElement, background: Bool, rules: [Rule], outcomes: inout [Outcome]) throws -> [String] {
+    private func read(_ list: AXUIElement, background: Bool, book: RuleBook, ignoringDelay: Bool, outcomes: inout [Outcome]) throws -> [String] {
         scrollToTop(list)
         defer { scrollToTop(list) }
-        let today = Calendar.current.startOfDay(for: .now)
-        if today != answeredDay { answered = [:]; answeredDay = today }
-        var talked = Set<UUID>()
-        func outcome(_ row: Row, again: Bool) throws -> Outcome {
-            let o = Match.outcome(row.desc)
-            guard let rule = rules.first(where: { Match.row(row.desc, matches: $0) }) else { return o }
-            if o == .answered, rule.delay == .none { talked.insert(rule.id) }
+        let now = Date(), today = Calendar.current.startOfDay(for: now), floor = book.isEmpty ? nil : book.floor
+        // "Yesterday" means another day tomorrow. Rows with a full date stay true.
+        if today != answeredDay { answered = answered.filter { CallAge.hasDate($0.key) }; answeredDay = today }
+        var talked = Set<String>(), out: [String] = [], seen = Set<String>()
+        func add(_ row: Row) throws {
+            let again = !seen.insert(row.desc).inserted
+            out.append(row.desc)
+            var o = Match.outcome(row.desc)
+            defer { outcomes.append(o) }
+            guard let rule = book.rule(for: row.desc), rule.calls.keepsAttempts else { return }
             // Once they talked, older calls go anyway.
-            guard o == .outgoing, !talked.contains(rule.id) else { return o }
-            if background, mustYield { throw EngineError.yielded }
-            // Rows that read alike may have gone differently, so only a first one is remembered.
-            let known = again ? nil : answered[row.desc]
-            guard let a = known ?? wasAnswered(row, list) else { return o }
-            if !again { answered[row.desc] = a }
-            if a, rule.delay == .none { talked.insert(rule.id) }
-            return a ? .answered : .outgoing
+            if needsDetails(row.desc, rule, ignoringDelay: ignoringDelay, now: now), !talked.contains(rule.key) {
+                if background, mustStepAside { throw EngineError.yielded }
+                // Rows that read alike may have gone differently, so only a first one is remembered.
+                if let a = (again ? nil : answered[row.desc]) ?? wasAnswered(row, list) {
+                    if !again { answered[row.desc] = a }
+                    if a { o = .answered }
+                }
+            }
+            let age = CallAge.atLeast(row.desc, now: now) ?? now.timeIntervalSince(firstSeen[row.desc] ?? now)
+            if o == .answered, rule.isRecentEnough(row.desc, now: now), ignoringDelay || age >= Double(rule.delay.rawValue) { talked.insert(rule.key) }
         }
         let top = rows(list)
-        var out: [String] = [], last = top.map(\.desc)
-        for r in top { outcomes.append(try outcome(r, again: out.contains(r.desc))); out.append(r.desc) }
-        for _ in 0..<60 where out.count < 1000 {
-            if background, mustYield { throw EngineError.yielded }
+        var last = top.map(\.desc)
+        for r in top { try add(r) }
+        for _ in 0..<(background ? 60 : 300) where out.count < 5000 {
+            if background, mustStepAside { throw EngineError.yielded }
+            if let floor, let end = last.last, let day = CallAge.earliest(end, now: now), day < floor { break }
             guard pageDown(list) else { break }
-            let page = rows(list), now = page.map(\.desc)
-            for r in page.dropFirst(Match.overlap(last, now)) { outcomes.append(try outcome(r, again: out.contains(r.desc))); out.append(r.desc) }
-            last = now
+            let page = rows(list), shown = page.map(\.desc)
+            for r in page.dropFirst(Match.overlap(last, shown)) { try add(r) }
+            last = shown
         }
         return out
     }
-    /// Unsaved numbers in the visible part of the list, offered when adding someone.
-    func recentNumbers() throws -> [String] {
-        let (_, list) = try callList()
-        var seen = Set<String>()
-        return rows(list).compactMap { Match.title($0.desc) }.filter { PhoneNumber.looksLikeNumber($0) && seen.insert($0).inserted }
-    }
+    /// The newest calls, offered when choosing a setting for someone.
+    func newest() throws -> [String] { rows(try callList().list).map(\.desc) }
 }

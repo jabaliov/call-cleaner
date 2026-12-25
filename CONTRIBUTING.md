@@ -26,15 +26,16 @@ To see every screen without permissions, open the built app with one of these:
 
 ```bash
 open -n "build/dd/Build/Products/Debug/Call Cleaner.app" --args --demo main
-# main, welcome, step-access, step-contacts, choices, new, review, access, nocontacts, add, locked, discreet
+# main, welcome, step-access, step-contacts, step-choice, count, moved, confirm, choices, new, access, nocontacts, add, locked, discreet
 ```
 
 ## Rules that keep people safe
 
-1. A row is deleted only when it surely belongs to someone on the list. When in doubt, skip it.
-2. Never press a control that isn't on the exact Delete list.
-3. No new network connections, and no third-party packages without a discussion first.
-4. The interface follows Apple's Human Interface Guidelines, in simple English.
+1. A row is deleted only when it surely belongs to someone whose setting deletes it. When in doubt, skip it.
+2. Nothing is deleted before the person chooses, and a setting that deletes more asks first.
+3. Never press a control that isn't on the exact Delete list.
+4. No new network connections, and no third-party packages without a discussion first.
+5. The interface follows Apple's Human Interface Guidelines, in simple English.
 
 ## Permissions while developing
 

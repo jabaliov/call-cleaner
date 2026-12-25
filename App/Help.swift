@@ -55,24 +55,24 @@ struct HelpView: View {
     @ViewBuilder private func page(_ t: HelpTopic) -> some View {
         switch t {
         case .start:
-            Steps(steps: ["Click **Review…** and choose **Keep** or **Delete** for each caller, or click the add button (+) to pick someone.",
-                          "Turn on **Automatic Cleanup**. Their calls are deleted from now on.",
-                          "To clear old calls with someone, click **Delete Calls** next to their name."])
+            Steps(steps: ["Under **Everyone**, choose what stays for people in your contacts.",
+                          "To treat someone differently, click the add button (+) next to **Custom**.",
+                          "Turn on **Automatic Cleanup**. Your call list stays that way from now on."])
             note("Deleted calls also disappear from your iPhone. You can’t undo this.")
             Button("Open Call Cleaner") { model.showWindow() }
         case .timing:
-            Text("**Calls that ring on this Mac** are usually deleted within seconds.")
-            Text("**Calls made on your iPhone** are deleted once iCloud brings them to this Mac. That can take an hour or so.")
+            Text("**For everyone**, calls stay for a day first. You can change this under **When to Delete**.")
+            Text("**For people in Custom**, calls that ring on this Mac are usually deleted within seconds, unless you choose a later time.")
+            Text("**Calls made on your iPhone** can be deleted once iCloud brings them to this Mac. That can take an hour or so.")
             Text("**Calls in other apps**, such as WhatsApp, don’t reach this Mac, so Call Cleaner can’t delete them. To hide those, touch and hold the app’s icon on your iPhone and choose **Require Face ID**.")
             note("Your Mac needs to be on and awake.")
         case .rules:
-            Text("Click the options button (•••) next to someone to choose:")
-            Text("**All Calls** deletes everything with them.")
+            Text("One setting covers everyone. **Custom** is for people who need their own, and it always wins.")
+            Text("**Keep All Calls** deletes nothing.")
             Text("**Keep Missed Calls** keeps a record of missed calls and calls you made. Once you talk, that call and everything before it are deleted, whoever called.")
             Text("**Keep Missed Calls for a Day** does the same, and also clears the record once it’s more than a day old.")
-            Text("**Missed Calls Only** deletes just the calls you missed.")
-            Text("To choose what new people start with, open General settings.")
-            Text("**When:** right away, after 1 hour, or after 1 day.")
+            Text("**Delete All Calls** deletes missed calls too.")
+            Text("If two contacts have the same name, or a call has no name or number, it stays.")
             Text("To clean only at certain times, such as working hours, set a schedule.")
             settings("Set a Schedule…", "schedule")
         case .menuBar:
@@ -98,6 +98,7 @@ struct HelpView: View {
             Text("**Calls aren’t deleted.** Check that both permissions are on, then click **Check** next to Phone app.")
             Text("**Accessibility is on but doesn’t work.** Remove Call Cleaner from the list with the remove button (−), then add it again with the add button (+).")
             Text("**One person is skipped.** Another contact has the same name. Make the names different.")
+            Text("**Older calls are still there.** With **Only New Calls**, calls from before that day stay. The day is shown under the setting.")
             settings("Check Permissions…", "permissions")
             Link("Report a Problem on GitHub", destination: About.issues)
         }

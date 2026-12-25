@@ -98,6 +98,82 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
     }
 }
 
+@Suite struct Everyone {
+    let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    /// Tuesday, 10 March 2026, 8 PM.
+    var now: Date { calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: 20))! }
+    func day(_ d: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: 3, day: d))! }
+    let index = ContactIndex([
+        ContactEntry(id: "a", name: "Alex Morgan", aliases: ["Lex"], numbers: ["+44 20 7946 0101"]),
+        ContactEntry(id: "b", name: "Robin", aliases: [], numbers: ["+44 20 7946 0102"]),
+        ContactEntry(id: "c", name: "Robin", aliases: [], numbers: ["+44 20 7946 0103"]),
+        ContactEntry(id: "d", name: "Jamie Chen", aliases: [], numbers: ["+1 202 555 0127"])])
+    func book(_ contacts: CallFilter = .all, unsaved: CallFilter = .none, since: Date? = nil, custom: [Person] = [], delay: Delay = .none) -> RuleBook {
+        RuleBook(custom: custom.map { index.rule(for: $0).rule }, index: index, contacts: GroupSetting(calls: contacts, since: since),
+                 unsaved: GroupSetting(calls: unsaved, since: since), delay: delay)
+    }
+    func plan(_ rows: [String], _ b: RuleBook) -> CleanupPlan { CleanupPlan(rows, b, now: now, calendar: calendar) { _ in now } }
+
+    @Test func nothingHappensUntilChosen() {
+        let b = book(.none)
+        #expect(b.isEmpty)
+        #expect(plan(["Alex Morgan, Incoming mobile, Sunday", "+1 303 555 0142, Incoming, Sunday"], b).isEmpty)
+    }
+    @Test func appliesToEveryContact() {
+        #expect(plan(["Alex Morgan, Incoming mobile, Sunday", "Lex, Outgoing mobile, Sunday", "020 7946 0101, Incoming, Sunday", "Jamie Chen, Outgoing mobile, Sunday"], book()).first == [0, 1, 2, 3])
+    }
+    @Test func unsavedNumbersHaveTheirOwnSetting() {
+        let rows = ["+1 303 555 0142, Incoming United States, Sunday", "Alex Morgan, Incoming mobile, Sunday"]
+        #expect(plan(rows, book(.all)).first == [1])
+        #expect(plan(rows, book(.none, unsaved: .all)).first == [0])
+    }
+    @Test func doubtMeansKeep() {
+        // Two contacts share a name, a name that isn't saved, no caller ID.
+        #expect(plan(["Robin, Incoming mobile, Sunday", "Example Bank, Incoming, Sunday", "No Caller ID, Incoming, Sunday"], book(.all, unsaved: .all)).isEmpty)
+    }
+    @Test func customWins() {
+        let rows = ["Alex Morgan, Incoming mobile, Sunday", "Jamie Chen, Incoming mobile, Sunday"]
+        let alex = Person(name: "Alex Morgan", numbers: ["+44 20 7946 0101"], contactID: "a", calls: .none), jamie = Person(name: "Jamie Chen", numbers: ["+1 202 555 0127"], calls: .all)
+        #expect(plan(rows, book(.all, custom: [alex])).first == [1])
+        #expect(plan(rows, book(.none, custom: [jamie])).first == [1])
+    }
+    @Test func eachPersonIsSettledAlone() {
+        let p = plan(["Alex Morgan, Incoming mobile, Sunday", "Jamie Chen, Missed call, Incoming mobile, Sunday", "Alex Morgan, Missed call, Incoming mobile, Sunday"], book(.exceptMissed))
+        #expect(p.first == [2] && p.last == [0])
+    }
+    @Test func onlyFromTheChosenDay() {
+        let b = book(.all, since: day(9))
+        #expect(plan(["Alex Morgan, Incoming mobile, 7:00 PM", "Alex Morgan, Incoming mobile, Yesterday", "Alex Morgan, Incoming mobile, Sunday", "Alex Morgan, Incoming mobile, 01/03/2026", "Alex Morgan, Incoming mobile"], b).first == [0, 1])
+        #expect(b.floor == day(9))
+        #expect(book(.all).floor == nil)
+        #expect(book(.all, since: day(9), custom: [Person(name: "Jamie Chen", numbers: [], calls: .all)]).floor == nil)
+    }
+    @Test func groupedCallsMayReachBack() {
+        let b = book(.all, since: day(9))
+        #expect(plan(["Alex Morgan, Incoming mobile, 3 calls, 7:00 PM", "Jamie Chen, Incoming mobile, Yesterday"], b).first == [0, 1])
+        #expect(plan(["Alex Morgan, Incoming mobile, 3 calls, Yesterday", "Jamie Chen, Incoming mobile, Sunday"], b).isEmpty)
+        #expect(plan(["Alex Morgan, Incoming mobile, 3 calls, Yesterday"], b).isEmpty)
+    }
+    @Test func staysForADayFirst() {
+        #expect(plan(["Alex Morgan, Incoming mobile, 7:00 PM", "Alex Morgan, Incoming mobile, Yesterday", "Alex Morgan, Incoming mobile, Sunday"], book(.all, delay: .day)).first == [2])
+    }
+    @Test func earliestDay() {
+        func e(_ s: String, dayFirst: Bool = true) -> Date? { CallAge.earliest("Alex, " + s, now: now, calendar: calendar, dayFirst: dayFirst) }
+        #expect(e("7:11\u{202F}PM") == day(10))
+        #expect(e("Yesterday ") == day(9))
+        #expect(e("Sunday") == day(8))
+        #expect(e("Tuesday") == day(3))
+        #expect(e("05/03/2026") == day(5))
+        #expect(e("03/05/2026", dayFirst: false) == day(5))
+        #expect(e("11/12/2026") == nil)   // in the future, so the order is unclear
+        #expect(e("mobile") == nil)
+    }
+    @Test func strongerSettingsNeedAYes() {
+        #expect(CallFilter.exceptMissed.deletesMore(than: .none) && CallFilter.all.deletesMore(than: .exceptMissedDay))
+        #expect(!CallFilter.none.deletesMore(than: .all) && !CallFilter.all.deletesMore(than: .all))
+    }
+}
+
 @Suite struct Rules {
     let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
     func date(_ h: Int, _ m: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: h, minute: m))! }
@@ -108,9 +184,9 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(!r.covers("Alex Morgan, mobile, 7:11 PM"))
         #expect(!Rule(id: UUID(), names: ["Missed Connections"], numbers: [], calls: .all).covers("Missed call, Alex Morgan"))
     }
-    func plan(_ rows: [String], _ calls: CallFilter = .exceptMissed, delay: Delay = .none, now: Date? = nil, manual: Bool = false) -> AttemptPlan {
+    func plan(_ rows: [String], _ calls: CallFilter = .exceptMissed, delay: Delay = .none, now: Date? = nil, manual: Bool = false) -> CleanupPlan {
         let r = Rule(id: UUID(), names: ["Alex", "سارة"], numbers: [], calls: calls, delay: delay)
-        return AttemptPlan(rows, [r], ignoringDelay: manual, now: now ?? date(20, 0), calendar: calendar) { _ in now ?? date(20, 0) }
+        return CleanupPlan(rows, RuleBook(custom: [r]), ignoringDelay: manual, now: now ?? date(20, 0), calendar: calendar) { _ in now ?? date(20, 0) }
     }
     @Test func outcomes() {
         #expect(Match.outcome("Alex, Missed call, Incoming\u{2009}\u{2009}mobile, 2 calls, Yesterday") == .missed)
@@ -147,7 +223,7 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
     @Test func answeredOutgoingCallSettlesOlderOnes() {
         let rows = ["Alex, Outgoing mobile, 7:00 PM", "Alex, Outgoing mobile, 6:00 PM", "Alex, Missed call, Incoming mobile, 5:00 PM"]
         let r = Rule(id: UUID(), names: ["Alex"], numbers: [], calls: .exceptMissed)
-        let p = AttemptPlan(rows, [r], outcomes: [.outgoing, .answered, .missed], now: date(20, 0), calendar: calendar) { _ in date(20, 0) }
+        let p = CleanupPlan(rows, RuleBook(custom: [r]), outcomes: [.outgoing, .answered, .missed], now: date(20, 0), calendar: calendar) { _ in date(20, 0) }
         #expect(p.first == [2] && p.last == [1])
     }
     @Test func recordClearsAfterADay() {
@@ -159,7 +235,7 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         let missed = "Alex, Missed call, Incoming mobile, Yesterday", rows = [missed, "Alex, Incoming mobile, Yesterday", missed, "Alex, Outgoing mobile, Yesterday"]
         let p = plan(rows)
         #expect(p.first == [2, 3])
-        #expect(AttemptPlan.certain(p.first, in: rows, plan: p) == ["Alex, Outgoing mobile, Yesterday": 1])
+        #expect(p.certain(p.first, in: rows) == ["Alex, Outgoing mobile, Yesterday": 1])
     }
     @Test func keepingNeverDeletesByRuleAlone() {
         let r = Rule(id: UUID(), names: ["Alex"], numbers: [], calls: .exceptMissedDay)
