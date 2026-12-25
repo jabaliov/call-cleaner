@@ -69,6 +69,7 @@ struct HelpView: View {
         case .rules:
             Text("One setting covers everyone. **Custom** is for people who need their own, and it always wins.")
             Text("To clear someone’s calls without giving them a setting, click the add button (+), then choose **Delete Calls Once** from their Add menu.")
+            Text("For someone already in **Custom**, open the menu next to their name and choose **Delete Calls Now**. It follows their setting, so it isn’t there with **Keep All Calls**.")
             Text("**Keep All Calls** deletes nothing.")
             Text("**Keep Missed Calls** keeps a record of missed calls and calls you made. Once you talk, that call and everything before it are deleted, whoever called.")
             Text("**Keep Missed Calls for a Day** does the same, and also clears the record once it’s more than a day old.")
@@ -98,7 +99,7 @@ struct HelpView: View {
         case .problems:
             Text("**Calls aren’t deleted.** Check that both permissions are on, then click **Check** next to Phone app.")
             Text("**Accessibility is on but doesn’t work.** Remove Call Cleaner from the list with the remove button (−), then add it again with the add button (+).")
-            Text("**One person is skipped.** Another contact has the same name. Combine the cards if they’re the same person, or change one of the names.")
+            Text("**One person is skipped.** Another contact has the same name. The main window shows **Some Contacts Share a Name** when this keeps calls in your list. Combine the cards if they’re the same person, or change one of the names.")
             Text("**Older calls are still there.** With **Only New Calls**, calls from before that day stay. The day is shown under the setting.")
             settings("Check Permissions…", "permissions")
             Link("Report a Problem on GitHub", destination: About.issues)
