@@ -400,7 +400,7 @@ struct PersonRow: View {
         if calls.deletesMore(than: person.calls) { confirm(CustomChange(person: person, calls: calls)) } else { model.set(person, calls: calls) }
     }
     @ViewBuilder private var options: some View {
-        Picker("Calls", selection: Binding(get: { person.calls }, set: choose)) { CallFilterOptions(current: person.calls) }.pickerStyle(.inline)
+        Picker("Calls", selection: Binding(get: { person.calls }, set: { choose($0) })) { CallFilterOptions(current: person.calls) }.pickerStyle(.inline)
         if person.calls != .none {
             Picker("When to Delete", selection: Binding(get: { person.delay }, set: { model.set(person.id, delay: $0) })) { DelayOptions() }.pickerStyle(.inline)
             Divider()
