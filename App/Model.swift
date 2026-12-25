@@ -53,9 +53,11 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     private(set) var contactsStatus = CNContactStore.authorizationStatus(for: .contacts)
     private(set) var index = ContactIndex()
     private var contactsLoaded = false
+    private var contactsRead = false
     private(set) var state = CleanupState.off
     private(set) var working: Set<UUID> = []
     private(set) var cleaningAll = false
+    private(set) var lastResult: String?   // not saved
     private(set) var results: [UUID: String] = [:]
     /// A stronger setting that waits for a yes.
     var proposal: Proposal?
@@ -152,7 +154,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
 
     /// Runs beside the interface. Nothing in the window is disabled while it works.
     private func scan() async {
-        guard demo == nil, autoEnabled, onboarded, accessibility, !scanning, Date() >= retryAfter else { return }
+        guard demo == nil, autoEnabled, onboarded, accessibility, !scanning, contactsRead || !contactsAllowed, Date() >= retryAfter else { return }
         let book = self.book
         guard schedule.allows(.now), !book.isEmpty else { return }
         scanning = true
@@ -191,10 +193,13 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     }
     func cleanNowFromMenu() {
         guard !cleaningAll else { return }
-        cleaningAll = true
+        cleaningAll = true; lastResult = nil
         Task {
             defer { cleaningAll = false }
-            do { _ = try await cleanNow() } catch { alert = error.localizedDescription; showWindow() }
+            do {
+                let n = try await cleanNow()
+                lastResult = n == 0 ? "Nothing to delete" : n == 1 ? "Deleted 1 entry" : "Deleted \(n) entries"
+            } catch { alert = error.localizedDescription; showWindow() }
         }
     }
     var statusText: String {
@@ -308,6 +313,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         save(GroupSetting(calls: p.calls, since: includingOld ? nil : tomorrow ?? .now.addingTimeInterval(86400)), for: p.group)
         proposal = nil
         if !onboarded { finishSetup() }
+        if includingOld { cleanNowFromMenu() }   // they asked for it now, so it doesn’t wait for the next check
     }
     func finishSetup() { onboarded = true; autoEnabled = true }
     private func save(_ s: GroupSetting, for g: Group) {
@@ -344,6 +350,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
             let entries = await Task.detached(priority: .userInitiated) { Self.fetchContacts() }.value
             index = ContactIndex(entries)
             contactsLoaded = !entries.isEmpty
+            contactsRead = true
             linkNumbers()
         }
     }

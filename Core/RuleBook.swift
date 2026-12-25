@@ -27,6 +27,14 @@ struct RuleBook: Sendable {
         return active.compactMap(\.since).min()
     }
 
+    /// Changes whenever the settings do, so a list that was already checked is checked again.
+    struct Fingerprint: Equatable, Sendable {
+        let custom: [String], contacts: GroupSetting, unsaved: GroupSetting, delay: Delay, known: Int
+    }
+    var fingerprint: Fingerprint {
+        Fingerprint(custom: custom.map { "\($0.key) \($0.calls.rawValue) \($0.delay.rawValue)" }, contacts: contacts, unsaved: unsaved, delay: delay, known: index.entries.count)
+    }
+
     /// Nil when it isn't certain who the call was with. Such calls are never deleted.
     func rule(for row: String) -> Rule? {
         if let r = custom.first(where: { Match.row(row, matches: $0) }) { return r }

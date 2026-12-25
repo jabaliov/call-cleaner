@@ -91,6 +91,13 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(!a.isSame(as: Person(name: "A", numbers: [])))
         #expect(!a.isSame(as: Person(name: "A", numbers: ["+44 20 7946 0109"])))
     }
+    @Test func identicalRowMovingUpStillCountsAsGone() {
+        #expect(Match.isGone(0, from: ["A", "B", "C"], now: ["B", "C", "A"]))
+        #expect(Match.isGone(1, from: ["A", "B", "C"], now: ["A", "C"]))
+        #expect(!Match.isGone(0, from: ["A", "B", "C"], now: ["A", "B", "C"]))
+        #expect(!Match.isGone(2, from: ["A", "B", "C"], now: ["A", "B", "C"]))
+        #expect(!Match.isGone(1, from: ["A", "B", "B"], now: ["A", "B", "B"]))   // can't tell, so it isn't assumed
+    }
     @Test func pagesDontCountRowsTwice() {
         #expect(Match.overlap(["1", "2", "3"], ["2", "3", "4"]) == 2)
         #expect(Match.overlap(["1", "2"], ["3", "4"]) == 0)
@@ -147,6 +154,14 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         #expect(b.floor == day(9))
         #expect(book(.all).floor == nil)
         #expect(book(.all, since: day(9), custom: [Person(name: "Jamie Chen", numbers: [], calls: .all)]).floor == nil)
+    }
+    @Test func changedSettingsCheckTheListAgain() {
+        let person = Person(name: "Jamie Chen", numbers: ["+1 202 555 0127"], calls: .all)
+        let b = book(.exceptMissed, custom: [person])
+        #expect(b.fingerprint == book(.exceptMissed, custom: [person]).fingerprint)
+        for other in [book(.all, custom: [person]), book(.exceptMissed), book(.exceptMissed, since: day(9), custom: [person]), book(.exceptMissed, unsaved: .all, custom: [person]), book(.exceptMissed, custom: [person], delay: .day)] {
+            #expect(b.fingerprint != other.fingerprint)
+        }
     }
     @Test func groupedCallsMayReachBack() {
         let b = book(.all, since: day(9))

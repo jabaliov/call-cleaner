@@ -38,6 +38,7 @@ final class Engine: @unchecked Sendable {
     private var lastList: [String] = []
     private var sweptList: [String] = []
     private var lastSweep = Date.distantPast
+    private var sweptBook: RuleBook.Fingerprint?
     private var answered: [String: Bool] = [:]   // calls you made, by row; only valid for one day because rows say "Yesterday"
     private var answeredDay = Date.distantPast
 
@@ -172,19 +173,20 @@ final class Engine: @unchecked Sendable {
         walk(app, 0)
         return out
     }
-    private func waitGone(_ row: Row, _ list: AXUIElement, count: Int) -> Bool {
-        for _ in 0..<15 { usleep(150_000); if rows(list).filter({ $0.desc == row.desc }).count < count { return true } }
+    private func waitGone(_ i: Int, _ before: [String], _ list: AXUIElement) -> Bool {
+        for _ in 0..<15 { usleep(150_000); if Match.isGone(i, from: before, now: rows(list).map(\.desc)) { return true } }
         return false
     }
     private func delete(_ row: Row, _ book: RuleBook, _ app: AXUIElement, _ list: AXUIElement) throws {
         let now = desc(row.button)
         guard now == row.desc, book.rule(for: now)?.covers(now) == true else { throw EngineError.listChanged }
-        let count = rows(list).filter { $0.desc == row.desc }.count
+        let visible = rows(list), before = visible.map(\.desc)
+        guard let i = visible.firstIndex(where: { CFEqual($0.button, row.button) }), before[i] == row.desc else { throw EngineError.listChanged }
 
         // The row's own delete action needs no visible menu, so it works quietly in the background.
         if let a = actions(row.button).first(where: { !$0.hasPrefix("AX") && Match.isDeleteAction(Match.actionName($0)) }) {
             let r = perform(row.button, a)
-            if waitGone(row, list, count: count) { log("deleted via=action"); return }
+            if waitGone(i, before, list) { log("deleted via=action"); return }
             log("action result=\(r.rawValue), row still present; trying menu")
         }
         guard desc(row.button) == row.desc else { throw EngineError.listChanged }
@@ -198,7 +200,7 @@ final class Engine: @unchecked Sendable {
             throw EngineError.noDelete
         }
         perform(item.0, "AXPress")
-        guard waitGone(row, list, count: count) else { log("menu delete left row"); throw EngineError.notRemoved }
+        guard waitGone(i, before, list) else { log("menu delete left row"); throw EngineError.notRemoved }
         log("deleted via=menu")
     }
 
@@ -220,10 +222,10 @@ final class Engine: @unchecked Sendable {
             let known = shown.map { d in answered[d].map { $0 ? Outcome.answered : .outgoing } ?? Match.outcome(d) }
             let plan = CleanupPlan(shown, book, outcomes: known, now: now) { firstSeen[$0] ?? now }
             let unread = shown.contains { answered[$0] == nil && needsDetails($0, book.rule(for: $0), ignoringDelay: false, now: now) }
-            if ((!plan.isEmpty || unread) && shown != sweptList) || now.timeIntervalSince(lastSweep) > 3600 {
+            if sweptBook != book.fingerprint || ((!plan.isEmpty || unread) && shown != sweptList) || now.timeIntervalSince(lastSweep) > 3600 {
                 do {
                     result.deleted += try sweep(book, app, list, background: true, ignoringDelay: false)
-                    sweptList = rows(list).map(\.desc); lastSweep = .now
+                    sweptList = rows(list).map(\.desc); lastSweep = .now; sweptBook = book.fingerprint
                 } catch EngineError.yielded {}
             }
         }
@@ -245,22 +247,33 @@ final class Engine: @unchecked Sendable {
         var outcomes: [Outcome] = []
         let all = try read(list, background: background, book: book, ignoringDelay: ignoringDelay, outcomes: &outcomes), now = Date()
         let plan = CleanupPlan(all, book, outcomes: outcomes, ignoringDelay: ignoringDelay, now: now) { firstSeen[$0] ?? now }
-        var done = 0
+        var done = 0, skipped = 0, moved = 0, incomplete = Set<String>()
         for picked in [plan.first, plan.last] {
-            var targets = plan.certain(picked, in: all)
+            // If an older call couldn't be deleted, the newer one that settles it stays too, so the next check finds both.
+            var targets = plan.certain(picked, in: all).filter { book.rule(for: $0.key).map { !incomplete.contains($0.key) } ?? false }
             guard !targets.isEmpty else { continue }
             scrollToTop(list)
             defer { scrollToTop(list) }
             for _ in 0..<300 {
                 while let r = rows(list).first(where: { targets[$0.desc, default: 0] > 0 }) {
                     if background, mustStepAside { throw EngineError.yielded }
-                    try delete(r, book, app, list)
-                    targets[r.desc, default: 0] -= 1
-                    done += 1
+                    do {
+                        try delete(r, book, app, list)
+                        targets[r.desc, default: 0] -= 1
+                        done += 1
+                    } catch EngineError.listChanged where moved < 20 {
+                        moved += 1   // a call arrived; look again
+                    } catch let e as EngineError where (e == .notRemoved || e == .noDelete) && skipped < 5 {
+                        // One stubborn row shouldn't hold up the rest.
+                        skipped += 1
+                        targets[r.desc] = 0
+                        if let k = book.rule(for: r.desc)?.key { incomplete.insert(k) }
+                    }
                 }
                 if targets.values.allSatisfy({ $0 <= 0 }) || !pageDown(list) { break }
             }
         }
+        log("whole list checked, rows=\(all.count) deleted=\(done) skipped=\(skipped)")
         return done
     }
     /// The call list doesn't say whether someone answered a call the person made. Asks only when the answer matters now.

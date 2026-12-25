@@ -51,6 +51,13 @@ extension Match {
             latinDigits(f).lowercased().wholeMatch(of: /(\d+) (?:calls|مكالمات|مكالمة)/).flatMap { Int($0.1) }
         }.first ?? 1
     }
+    /// The row at `i` left the list. When an identical row moves up into view, only the order shows it.
+    static func isGone(_ i: Int, from before: [String], now: [String]) -> Bool {
+        let copies = { (l: [String]) in l.count { $0 == before[i] } }
+        if copies(now) < copies(before) { return true }
+        var expected = before; expected.remove(at: i)
+        return expected != Array(before.dropLast()) && now.starts(with: expected)
+    }
     /// How many rows at the start of the next page were already at the end of the last one.
     static func overlap(_ last: [String], _ next: [String]) -> Int {
         stride(from: min(last.count, next.count), to: 0, by: -1).first { last.suffix($0).elementsEqual(next.prefix($0)) } ?? 0

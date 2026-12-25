@@ -271,6 +271,11 @@ struct StatusRow: View {
     @Environment(Model.self) private var model
     @State private var info = false
     var body: some View {
+        if model.cleaningAll {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Cleaning your call list… This can take a few minutes.") }
+        } else { status }
+    }
+    @ViewBuilder private var status: some View {
         switch model.state {
         case .off: EmptyView()
         case .nobody: Label("Every call is kept. Choose a setting below.", systemImage: "info.circle").foregroundStyle(.secondary)
@@ -279,7 +284,8 @@ struct StatusRow: View {
             HStack {
                 Label { Text("Watching for new calls") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                 Spacer()
-                if let d = model.lastCleaned { Text("Last cleaned \(d.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary) }
+                if let r = model.lastResult { Text(r).foregroundStyle(.secondary) }
+                else if let d = model.lastCleaned { Text("Last cleaned \(d.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary) }
                 Button("About Timing", systemImage: "info.circle") { info = true }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
                     .popover(isPresented: $info, arrowEdge: .bottom) { TimingInfo() }
