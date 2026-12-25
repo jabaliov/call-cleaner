@@ -63,6 +63,7 @@ struct PeopleView: View {
                     }
                 }
             }
+            if !model.sharedNames.isEmpty { SharedNamesSection() }
             if model.cameFromOldList, !model.sameAsEveryone.isEmpty { SameSettingSection() }
             Section {
                 ForEach(model.custom) { p in PersonRow(person: p) { change = $0 } }
@@ -135,6 +136,27 @@ extension CallFilter {
         }
     }
     static let offered: [CallFilter] = [.none, .exceptMissed, .exceptMissedDay, .all]
+}
+
+/// Says why some calls stay, and how to settle it.
+struct SharedNamesSection: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        let all = model.sharedNames, shown = all.prefix(3).map { "“\(directionless(model.discreet ? veiled($0) : $0))”" }
+        let names = (shown + (all.count > 3 ? ["\(all.count - 3) more"] : [])).formatted(.list(type: .and))
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label { Text("Some Contacts Share a Name") } icon: { Image(systemName: "person.2.fill").foregroundStyle(.orange) }
+                Text("Calls with \(names) stay, because Phone doesn’t show which contact it was. If the cards are for the same person, combine them in Contacts. If not, change one of the names.")
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Don’t Show Again") { withAnimation { model.hideSharedNames() } }
+                    Button("Open Contacts") { model.openContacts() }
+                }
+            }
+        }
+    }
 }
 
 /// Offered once to people who come from a version where everyone had to be added.

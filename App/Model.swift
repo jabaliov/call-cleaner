@@ -58,6 +58,8 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     private(set) var working: Set<UUID> = []
     private(set) var cleaningAll = false
     private(set) var lastResult: String?   // not saved
+    private var foundShared: [String] = []   // not saved
+    private var hiddenShared: Set<String> = []
     private(set) var results: [UUID: String] = [:]
     /// A stronger setting that waits for a yes.
     var proposal: Proposal?
@@ -99,6 +101,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         unsaved = saved("unsaved") ?? GroupSetting()
         delay = d.object(forKey: "everyoneDelay").flatMap { $0 as? Int }.flatMap(Delay.init) ?? .day
         schedule = saved("schedule") ?? Schedule()
+        hiddenShared = Set(d.stringArray(forKey: "hiddenShared") ?? [])
         requiresUnlock = lock.locked
         discreet = d.bool(forKey: "discreet")
         checksForUpdates = d.object(forKey: "checkUpdates") as? Bool ?? true
@@ -162,6 +165,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         do {
             let r = try await engine.background { try $0.scan(book) }
             if r.deleted > 0 { cleaned() }
+            if r.sharedNames != foundShared { foundShared = r.sharedNames }
             if r.listChanged || r.deleted > 0 { listChanged = .now }
             setState(.watching)
         } catch {
@@ -293,6 +297,19 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
     func recentCallers() async -> [Caller] {
         let rows = demo != nil ? Self.demoRows : (try? await engine.request { try $0.newest() }) ?? []
         return index.callers(in: rows).filter { $0.person != nil }
+    }
+
+    // MARK: Shared names
+
+    /// Names that keep calls in the list because Phone doesn’t say which contact it was. Gone as soon as Contacts settles it.
+    var sharedNames: [String] {
+        guard contacts.calls != .none else { return [] }
+        return foundShared.filter { !hiddenShared.contains($0) && index.owners(ofName: $0).count > 1 }
+    }
+    func hideSharedNames() { hiddenShared.formUnion(sharedNames); store("hiddenShared", hiddenShared.sorted()) }
+    func openContacts() {
+        guard demo == nil, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.AddressBook") else { return }
+        NSWorkspace.shared.openApplication(at: app, configuration: .init())
     }
 
     // MARK: Everyone
@@ -428,7 +445,9 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
             ContactEntry(id: "2", name: "Jamie Chen", aliases: [], numbers: ["+1 202 555 0127", "+1 202 555 0128"]),
             ContactEntry(id: "3", name: "Priya Nair", aliases: [], numbers: ["+44 20 7946 0018"]),
             ContactEntry(id: "4", name: "Robin Clarke", aliases: [], numbers: ["+44 20 7946 0036"]),
-            ContactEntry(id: "5", name: "Sam Rivera", aliases: [], numbers: ["+1 303 555 0165"])])
+            ContactEntry(id: "5", name: "Sam Rivera", aliases: [], numbers: ["+1 303 555 0165"])]
+            + (d == "shared" ? [ContactEntry(id: "6", name: "Taylor Reed", aliases: [], numbers: ["+1 303 555 0171"]), ContactEntry(id: "7", name: "Taylor Reed", aliases: [], numbers: ["+1 303 555 0172"])] : []))
+        if d == "shared" { foundShared = ["Taylor Reed"] }
         contactsStatus = d == "nocontacts" || d == "welcome" ? .denied : .authorized
         accessibility = !["access", "welcome", "step-access"].contains(d)
         onboarded = !(d == "welcome" || d.hasPrefix("step"))
@@ -436,7 +455,7 @@ enum Choice: String, CaseIterable { case login, menuBar, lock }
         if d != "choices" && d != "new" { decided = Set(Choice.allCases.map(\.rawValue)) }
         discreet = d == "discreet"
         if d == "count" { proposal = Proposal(group: .contacts, calls: .exceptMissed) }
-        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "add", "moved", "confirm"].contains(d) {
+        if ["main", "nocontacts", "locked", "discreet", "settings", "choices", "add", "moved", "confirm", "shared"].contains(d) {
             contacts.calls = .exceptMissed
             let e = index.entries
             func person(_ i: Int, _ calls: CallFilter) -> Person { Person(name: e[i].name, numbers: e[i].numbers, contactID: e[i].id, calls: calls) }

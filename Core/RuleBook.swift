@@ -32,7 +32,7 @@ struct RuleBook: Sendable {
         let custom: [String], contacts: GroupSetting, unsaved: GroupSetting, delay: Delay, known: Int
     }
     var fingerprint: Fingerprint {
-        Fingerprint(custom: custom.map { "\($0.key) \($0.calls.rawValue) \($0.delay.rawValue)" }, contacts: contacts, unsaved: unsaved, delay: delay, known: index.entries.count)
+        Fingerprint(custom: custom.map { "\($0.key) \($0.calls.rawValue) \($0.delay.rawValue)" }, contacts: contacts, unsaved: unsaved, delay: delay, known: index.entries.hashValue)
     }
 
     /// Nil when it isn't certain who the call was with. Such calls are never deleted.
@@ -47,6 +47,22 @@ struct RuleBook: Sendable {
         let owners = index.owners(ofName: title)
         guard owners.count == 1, let id = owners.first else { return nil }
         return rule(contacts, "contact " + id, [title], [])
+    }
+    /// Names more than one contact has, where that is the only reason a call stays.
+    /// Under Keep Missed Calls a missed call stays anyway, so only answered ones count.
+    func sharedNames(in rows: [String], now: Date = .now, calendar: Calendar = .current) -> [String] {
+        guard contacts.calls != .none else { return [] }
+        var out: [String] = []
+        for row in rows {
+            guard let title = Match.title(row), !PhoneNumber.looksLikeNumber(title), !out.contains(title), index.owners(ofName: title).count > 1,
+                  !custom.contains(where: { Match.row(row, matches: $0) }) else { continue }
+            let r = rule(contacts, "", [title], [])
+            guard r.isRecentEnough(row, now: now, calendar: calendar) else { continue }
+            let outcome = Match.outcome(row)
+            let matters = switch contacts.calls { case .none: false; case .all, .exceptMissedDay: true; case .missed: outcome == .missed; case .exceptMissed: outcome == .answered }
+            if matters { out.append(title) }
+        }
+        return out
     }
     private func rule(_ g: GroupSetting, _ key: String, _ names: [String], _ numbers: [String]) -> Rule {
         Rule(id: Self.everyone, names: names, numbers: numbers, calls: g.calls, delay: delay, group: key, since: g.since)

@@ -52,7 +52,7 @@ In the app: **Settings > Permissions > Phone app > Check**.
 | "Accessibility access is off" | Turn it on in System Settings > Privacy & Security > Accessibility. If it's already on, remove the app with − and add it again |
 | "The Phone window is on another desktop" | Open Phone once on the current desktop |
 | macOS won't open the app | Privacy & Security > Open Anyway |
-| Someone's calls are skipped | Another contact has the same name. Make the names different |
+| Someone's calls are skipped | Another contact has the same name. Combine the cards if they are the same person, or make the names different |
 
 ## If you're changing the code
 

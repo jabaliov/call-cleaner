@@ -17,7 +17,7 @@ enum EngineError: LocalizedError, Equatable {
     }
 }
 
-struct ScanResult: Sendable { var deleted = 0; var listChanged = false }
+struct ScanResult: Sendable { var deleted = 0; var listChanged = false; var sharedNames: [String] = [] }
 struct Preview: Sendable, Equatable { let calls: Int, people: Int }
 struct PhoneCheck: Sendable { let rows: Int, deletable: Int, shapes: [String] }
 
@@ -39,6 +39,7 @@ final class Engine: @unchecked Sendable {
     private var sweptList: [String] = []
     private var lastSweep = Date.distantPast
     private var sweptBook: RuleBook.Fingerprint?
+    private var sharedNames: [String] = []   // from the last whole check; never saved or logged
     private var answered: [String: Bool] = [:]   // calls you made, by row; only valid for one day because rows say "Yesterday"
     private var answeredDay = Date.distantPast
 
@@ -230,6 +231,7 @@ final class Engine: @unchecked Sendable {
             }
         }
         if result.deleted > 0 { lastList = rows(list).map(\.desc) }
+        result.sharedNames = sharedNames
         return result
     }
     /// Goes through the whole list because the person asked for it now.
@@ -246,6 +248,7 @@ final class Engine: @unchecked Sendable {
     private func sweep(_ book: RuleBook, _ app: AXUIElement, _ list: AXUIElement, background: Bool, ignoringDelay: Bool) throws -> Int {
         var outcomes: [Outcome] = []
         let all = try read(list, background: background, book: book, ignoringDelay: ignoringDelay, outcomes: &outcomes), now = Date()
+        if !ignoringDelay { sharedNames = book.sharedNames(in: all, now: now) }   // otherwise this is about one person only
         let plan = CleanupPlan(all, book, outcomes: outcomes, ignoringDelay: ignoringDelay, now: now) { firstSeen[$0] ?? now }
         var done = 0, skipped = 0, moved = 0, incomplete = Set<String>()
         for picked in [plan.first, plan.last] {

@@ -97,7 +97,7 @@ struct HelpView: View {
         case .problems:
             Text("**Calls aren’t deleted.** Check that both permissions are on, then click **Check** next to Phone app.")
             Text("**Accessibility is on but doesn’t work.** Remove Call Cleaner from the list with the remove button (−), then add it again with the add button (+).")
-            Text("**One person is skipped.** Another contact has the same name. Make the names different.")
+            Text("**One person is skipped.** Another contact has the same name. Combine the cards if they’re the same person, or change one of the names.")
             Text("**Older calls are still there.** With **Only New Calls**, calls from before that day stay. The day is shown under the setting.")
             settings("Check Permissions…", "permissions")
             Link("Report a Problem on GitHub", destination: About.issues)

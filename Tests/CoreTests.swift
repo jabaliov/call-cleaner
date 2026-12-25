@@ -138,6 +138,15 @@ private let alex = index.rule(for: Person(name: "Old Name", numbers: ["020 7946 
         // Two contacts share a name, a name that isn't saved, no caller ID.
         #expect(plan(["Robin, Incoming mobile, Sunday", "Example Bank, Incoming, Sunday", "No Caller ID, Incoming, Sunday"], book(.all, unsaved: .all)).isEmpty)
     }
+    @Test func sharedNamesAreReportedOnlyWhenTheyMatter() {
+        let answered = "Robin, Incoming mobile, Sunday", missed = "Robin, Missed call, Incoming mobile, Sunday"
+        func names(_ rows: [String], _ b: RuleBook) -> [String] { b.sharedNames(in: rows, now: now, calendar: calendar) }
+        #expect(names([answered, answered, "Alex Morgan, Incoming mobile, Sunday", "Example Bank, Incoming, Sunday"], book(.exceptMissed)) == ["Robin"])
+        #expect(names([missed], book(.exceptMissed)).isEmpty)
+        #expect(names([missed], book(.all)) == ["Robin"])
+        #expect(names([answered], book(.none)).isEmpty)
+        #expect(names([answered], book(.exceptMissed, since: day(9))).isEmpty)
+    }
     @Test func customWins() {
         let rows = ["Alex Morgan, Incoming mobile, Sunday", "Jamie Chen, Incoming mobile, Sunday"]
         let alex = Person(name: "Alex Morgan", numbers: ["+44 20 7946 0101"], contactID: "a", calls: .none), jamie = Person(name: "Jamie Chen", numbers: ["+1 202 555 0127"], calls: .all)
